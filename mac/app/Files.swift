@@ -78,7 +78,14 @@ final class FilesModel: ObservableObject {
     @Published var showPhotos = UserDefaults.standard.bool(forKey: "showPhotos") {  // reopens where you left off
         didSet { UserDefaults.standard.set(showPhotos, forKey: "showPhotos") }
     }
-    @Published var photos: [PhoneFile] = []
+    @Published var photos: [PhoneFile] = [] {
+        didSet {
+            months = byMonth(photos)
+            photoIndex = Dictionary(photos.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        }
+    }
+    private(set) var months: [(String, [PhoneFile])] = []
+    private(set) var photoIndex: [String: Int] = [:]
     @Published var preview: URL?  // shown with Quick Look inside the app
     private let queue = DispatchQueue(label: "wasl.files", attributes: .concurrent)
 
@@ -188,6 +195,7 @@ struct FilesPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.background)
         .quickLookPreview($model.preview)
+        .onAppear { SmoothWheel.install() }
         .task {  // keeps looking until a phone is ready, so approving on the phone is enough
             model.reload()
             while !Task.isCancelled {
@@ -407,6 +415,37 @@ func phoneDrag(_ f: PhoneFile, _ model: FilesModel) -> NSItemProvider {
         return nil
     }
     return provider
+}
+
+/// A mouse wheel moves a scroll view a few points per notch, instantly, so a photo grid feels stiff.
+/// This glides each notch instead. Trackpads (precise deltas) keep the native scrolling untouched.
+enum SmoothWheel {
+    private static var installed = false, target: CGFloat = 0, last = Date.distantPast
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
+            guard !e.hasPreciseScrollingDeltas, e.scrollingDeltaY != 0, let window = e.window ?? NSApp.keyWindow,
+                  let sv = window.contentView?.hitTest(e.window == nil ? window.mouseLocationOutsideOfEventStream : e.locationInWindow)?
+                    .enclosingScrollView else { return e }
+            glide(sv, lines: e.scrollingDeltaY)
+            return nil
+        }
+    }
+
+    static func glide(_ sv: NSScrollView, lines: CGFloat) {
+        let clip = sv.contentView
+        let maxY = max(0, (sv.documentView?.frame.height ?? 0) - clip.bounds.height)
+        if Date().timeIntervalSince(last) > Motion.wheel * 1.5 { target = clip.bounds.origin.y }  // a new spin starts from here
+        last = Date()
+        target = min(max(target - lines * Scroll.wheelStep, 0), maxY)
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = Motion.wheel
+            c.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: target))
+        }
+    }
 }
 
 func isMedia(_ name: String) -> Bool {
