@@ -107,28 +107,28 @@ struct Panel: View {
     }
 
     var body: some View {
-        VStack(spacing: 26) {
+        VStack(spacing: 34) {
             HStack {
-                Text("Wasl").font(.system(size: 18, weight: .semibold))
+                Text("Wasl").font(.system(size: 22, weight: .semibold))
                 Spacer()
                 Button("Quit", action: quit)
                     .buttonStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(.system(size: 15))
                     .foregroundStyle(Color(white: 0.55))
             }
 
-            VStack(spacing: 12) {
+            VStack(spacing: 14) {
                 ZStack {
-                    Circle().fill(tint.opacity(0.12)).frame(width: 96, height: 96)
+                    Circle().fill(tint.opacity(0.12)).frame(width: 128, height: 128)
                     Image(systemName: status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
-                        .font(.system(size: 42, weight: .medium))
+                        .font(.system(size: 56, weight: .medium))
                         .foregroundStyle(tint)
                 }
-                Text(title).font(.system(size: 24, weight: .semibold))
-                Text(detail).font(.system(size: 14)).foregroundStyle(Color(white: 0.5))
+                Text(title).font(.system(size: 30, weight: .semibold))
+                Text(detail).font(.system(size: 17)).foregroundStyle(Color(white: 0.5))
                 if !error.isEmpty {
                     Text(error)
-                        .font(.system(size: 11))
+                        .font(.system(size: 13))
                         .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
                         .multilineTextAlignment(.center)
                         .lineLimit(4)
@@ -137,16 +137,16 @@ struct Panel: View {
 
             Button(action: toggle) {
                 Text(status.on ? "Turn off" : "Turn on")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 58)
                     .foregroundStyle(status.on ? Color.black : Color.white)
                     .background(status.on ? Color(white: 0.94) : Color.black,
-                                in: RoundedRectangle(cornerRadius: 12))
+                                in: RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(.plain)
         }
-        .padding(32)
-        .frame(width: 380)
+        .padding(40)
+        .frame(width: 500)
         .foregroundStyle(Color.black)
         .background(Color.white)
         .environment(\.colorScheme, .light)
