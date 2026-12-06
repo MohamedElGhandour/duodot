@@ -157,6 +157,7 @@ final class Model: ObservableObject {
 }
 
 // The white card shown when the menu bar icon is clicked. Always light mode.
+// All sizes come from Tokens.swift (Clutch's scales).
 struct Panel: View {
     let status: Status
     var error = ""
@@ -172,33 +173,33 @@ struct Panel: View {
         return "Turn on USB tethering on your phone"
     }
     private var tint: Color {
-        status.connected ? Color(red: 0.13, green: 0.70, blue: 0.40) : Color(white: 0.75)
+        status.connected ? Palette.accent : Palette.idle
     }
 
     var body: some View {
-        VStack(spacing: 26) {
+        VStack(spacing: Space.s24) {
             HStack {
-                Text("Wasl").font(.system(size: 18, weight: .semibold))
+                Text("Wasl").font(.text(TextSize.headline, .semibold))
                 Spacer()
                 Button("Quit", action: quit)
                     .buttonStyle(.plain)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color(white: 0.55))
+                    .font(.text(TextSize.callout))
+                    .foregroundStyle(Palette.textTertiary)
             }
 
-            VStack(spacing: 12) {
+            VStack(spacing: Space.s12) {
                 ZStack {
-                    Circle().fill(tint.opacity(0.12)).frame(width: 96, height: 96)
+                    Circle().fill((status.connected ? Palette.accentSoft : Palette.fill)).frame(width: Hero.circleCompact, height: Hero.circleCompact)
                     Image(systemName: status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
-                        .font(.system(size: 42, weight: .medium))
+                        .font(.system(size: Hero.glyphCompact, weight: .medium))
                         .foregroundStyle(tint)
                 }
-                Text(title).font(.system(size: 24, weight: .semibold))
-                Text(detail).font(.system(size: 14)).foregroundStyle(Color(white: 0.5))
+                Text(title).font(.text(TextSize.title, .semibold))
+                Text(detail).font(.text(TextSize.body)).foregroundStyle(Palette.textSecondary)
                 if !error.isEmpty {
                     Text(error)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
+                        .font(.text(TextSize.caption))
+                        .foregroundStyle(Palette.danger)
                         .multilineTextAlignment(.center)
                         .lineLimit(4)
                 }
@@ -206,18 +207,18 @@ struct Panel: View {
 
             Button(action: toggle) {
                 Text(status.on ? "Turn off" : "Turn on")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .foregroundStyle(status.on ? Color.black : Color.white)
-                    .background(status.on ? Color(white: 0.94) : Color.black,
-                                in: RoundedRectangle(cornerRadius: 12))
+                    .font(.text(TextSize.body, .semibold))
+                    .frame(maxWidth: .infinity, minHeight: Control.lg)
+                    .foregroundStyle(status.on ? Palette.text : Palette.background)
+                    .background(status.on ? Palette.fill : Palette.text,
+                                in: RoundedRectangle(cornerRadius: Radius.lg))
             }
             .buttonStyle(.plain)
         }
-        .padding(32)
+        .padding(Space.s32)
         .frame(width: 380)
-        .foregroundStyle(Color.black)
-        .background(Color.white)
+        .foregroundStyle(Palette.text)
+        .background(Palette.background)
         .environment(\.colorScheme, .light)
     }
 }
@@ -238,7 +239,7 @@ struct MainWindow: View {
         ("Screen", "iphone", false),
     ]
     private var tint: Color {
-        status.connected ? Color(red: 0.13, green: 0.70, blue: 0.40) : Color(white: 0.75)
+        status.connected ? Palette.accent : Palette.idle
     }
     private var title: String {
         !status.on ? "Off" : status.connected ? "Connected" : "Waiting for phone"
@@ -252,83 +253,85 @@ struct MainWindow: View {
     var body: some View {
         HStack(spacing: 0) {
             // Sidebar
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Wasl").font(.system(size: 24, weight: .bold))
-                    Text("وصل").font(.system(size: 15)).foregroundStyle(Color(white: 0.6))
+            VStack(alignment: .leading, spacing: Space.s4) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                    Text("Wasl").font(.text(TextSize.title, .bold))
+                    Text("وصل").font(.text(TextSize.body)).foregroundStyle(Palette.textTertiary)
                 }
-                .padding(.horizontal, 12).padding(.top, 44).padding(.bottom, 24)
+                .padding(.horizontal, Space.s12).padding(.top, Space.s48).padding(.bottom, Space.s24)
 
                 ForEach(features, id: \.0) { f in
-                    HStack(spacing: 12) {
-                        Image(systemName: f.1).font(.system(size: 15)).frame(width: 22)
-                        Text(f.0).font(.system(size: 15, weight: f.2 ? .semibold : .regular))
+                    HStack(spacing: Space.s12) {
+                        Image(systemName: f.1).font(.system(size: IconSize.md)).frame(width: IconSize.xl)
+                        Text(f.0).font(.text(TextSize.body, f.2 ? .semibold : .regular))
                         Spacer()
                         if !f.2 {
-                            Text("Soon").font(.system(size: 11, weight: .medium))
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Color(white: 0.94), in: Capsule())
+                            Text("Soon").font(.text(TextSize.caption, .medium))
+                                .padding(.horizontal, Space.s8).padding(.vertical, Space.s2)
+                                .background(Palette.fill, in: Capsule())
                         }
                     }
-                    .foregroundStyle(f.2 ? Color.black : Color(white: 0.6))
-                    .padding(.horizontal, 12).frame(height: 40)
-                    .background(f.2 ? Color(white: 0.95) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(f.2 ? Palette.text : Palette.textTertiary)
+                    .padding(.horizontal, Space.s12).frame(height: Control.lg)
+                    .background(f.2 ? Palette.fill : Color.clear, in: RoundedRectangle(cornerRadius: Radius.lg))
                 }
                 Spacer()
             }
-            .padding(16)
+            .padding(Space.s16)
             .frame(width: 250)
-            .background(Color.white)
-            .overlay(alignment: .trailing) { Rectangle().fill(Color(white: 0.92)).frame(width: 1) }
+            .background(Palette.background)
+            .overlay(alignment: .trailing) { Rectangle().fill(Palette.border).frame(width: 1) }
 
             // Internet page
             VStack(spacing: 0) {
                 Spacer()
-                VStack(spacing: 16) {
+                VStack(spacing: Space.s16) {
                     ZStack {
-                        Circle().fill(tint.opacity(0.12)).frame(width: showGuide ? 96 : 160, height: showGuide ? 96 : 160)
+                        Circle().fill((status.connected ? Palette.accentSoft : Palette.fill))
+                            .frame(width: showGuide ? Hero.circleCompact : Hero.circle,
+                                   height: showGuide ? Hero.circleCompact : Hero.circle)
                         Image(systemName: status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
-                            .font(.system(size: showGuide ? 40 : 64, weight: .medium))
+                            .font(.system(size: showGuide ? Hero.glyphCompact : Hero.glyph, weight: .medium))
                             .foregroundStyle(tint)
                     }
-                    Text(title).font(.system(size: 36, weight: .bold)).padding(.top, 8)
-                    Text(detail).font(.system(size: 16)).foregroundStyle(Color(white: 0.5))
+                    Text(title).font(.text(TextSize.display, .bold)).padding(.top, Space.s8)
+                    Text(detail).font(.text(TextSize.subhead)).foregroundStyle(Palette.textSecondary)
                     if !error.isEmpty {
-                        Text(error).font(.system(size: 13))
-                            .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
+                        Text(error).font(.text(TextSize.callout))
+                            .foregroundStyle(Palette.danger)
                             .multilineTextAlignment(.center).lineLimit(4).frame(maxWidth: 460)
                     }
                     Button(action: toggle) {
                         Text(status.on ? "Turn off" : "Turn on")
-                            .font(.system(size: 16, weight: .semibold))
-                            .frame(width: 240, height: 50)
-                            .foregroundStyle(status.on ? Color.black : Color.white)
-                            .background(status.on ? Color(white: 0.94) : Color.black, in: Capsule())
+                            .font(.text(TextSize.body, .semibold))
+                            .frame(width: 240, height: Control.lg)
+                            .foregroundStyle(status.on ? Palette.text : Palette.background)
+                            .background(status.on ? Palette.fill : Palette.text, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .padding(.top, 12)
+                    .padding(.top, Space.s12)
 
                     Toggle(isOn: $autoTether) {
                         Text("Turn on USB tethering on the phone for me")
-                            .font(.system(size: 14))
+                            .font(.text(TextSize.body))
                     }
                     .toggleStyle(.switch)
-                    .tint(Color(red: 0.13, green: 0.70, blue: 0.40))
+                    .tint(Palette.accent)
                     .disabled(adbPath == nil)
-                    .padding(.top, 8)
+                    .padding(.top, Space.s8)
                     if needsApproval {
                         Text("On your phone, tap Allow on “Allow USB debugging?” and tick Always allow")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color(red: 0.85, green: 0.5, blue: 0.0))
+                            .font(.text(TextSize.footnote))
+                            .foregroundStyle(Palette.warning)
                     }
                     if adbPath == nil {
                         Text("Needs adb (Android Studio or Homebrew)")
-                            .font(.system(size: 12)).foregroundStyle(Color(white: 0.55))
+                            .font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
                     }
                 }
                 Spacer()
                 if showGuide {
-                    TetherGuide().padding(.horizontal, 32).padding(.bottom, 28)
+                    TetherGuide().padding(.horizontal, Space.s32).padding(.bottom, Space.s24)
                 }
                 if status.connected {
                     HStack(spacing: 0) {
@@ -336,15 +339,15 @@ struct MainWindow: View {
                         info("IP address", status.address.isEmpty ? "—" : status.address)
                         info("Gateway", status.gateway.isEmpty ? "—" : status.gateway)
                     }
-                    .padding(.vertical, 20)
-                    .background(Color(white: 0.975), in: RoundedRectangle(cornerRadius: 16))
-                    .padding(32)
+                    .padding(.vertical, Space.s20)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
+                    .padding(Space.s32)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.white)
+            .background(Palette.background)
         }
-        .foregroundStyle(Color.black)
+        .foregroundStyle(Palette.text)
         .environment(\.colorScheme, .light)
     }
 
@@ -355,9 +358,9 @@ struct MainWindow: View {
     }
 
     private func info(_ label: String, _ value: String) -> some View {
-        VStack(spacing: 6) {
-            Text(label).font(.system(size: 12)).foregroundStyle(Color(white: 0.55))
-            Text(value).font(.system(size: 15, weight: .medium)).lineLimit(1)
+        VStack(spacing: Space.s8) {
+            Text(label).font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
+            Text(value).font(.text(TextSize.body, .medium)).lineLimit(1)
         }
         .frame(maxWidth: .infinity)
     }
@@ -373,60 +376,60 @@ struct TetherGuide: View {
         ("Turn on USB tethering", "Mobile Hotspot and Tethering",
          ["Mobile Hotspot", "Bluetooth tethering", "USB tethering"], 2),
     ]
-    private let green = Color(red: 0.13, green: 0.70, blue: 0.40)
-
+    
     var body: some View {
-        VStack(spacing: 14) {
-            Text("Turn on USB tethering on your phone").font(.system(size: 16, weight: .semibold))
-            HStack(alignment: .top, spacing: 28) {
+        VStack(spacing: Space.s16) {
+            Text("Turn on USB tethering on your phone").font(.text(TextSize.subhead, .semibold))
+            HStack(alignment: .top, spacing: Space.s24) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-                    VStack(spacing: 10) {
+                    VStack(spacing: Space.s12) {
                         phone(title: step.1, rows: step.2, highlight: step.3, isToggle: i == 2)
-                        HStack(alignment: .top, spacing: 6) {
-                            Text("\(i + 1)").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                                .frame(width: 20, height: 20).background(Color.black, in: Circle())
-                            Text(step.0).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .top, spacing: Space.s8) {
+                            Text("\(i + 1)").font(.text(TextSize.footnote, .bold)).foregroundStyle(Palette.background)
+                                .frame(width: IconSize.lg, height: IconSize.lg).background(Palette.text, in: Circle())
+                            Text(step.0).font(.text(TextSize.callout)).fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(width: 170, alignment: .leading)
                     }
                 }
             }
             Text("Tip: make it automatic in Developer options → Default USB configuration → USB tethering")
-                .font(.system(size: 12)).foregroundStyle(Color(white: 0.55))
+                .font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
         }
     }
 
+    // Drawn phone screen: illustration geometry (frame, notch, mini switch) is not on the scale.
     private func phone(title: String, rows: [String], highlight: Int, isToggle: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Capsule().fill(Color(white: 0.85)).frame(width: 36, height: 5)
-                .frame(maxWidth: .infinity).padding(.top, 8)
-            Text(title).font(.system(size: 13, weight: .bold)).lineLimit(2)
-                .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
+            Capsule().fill(Palette.borderStrong).frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity).padding(.top, Space.s8)
+            Text(title).font(.text(TextSize.callout, .bold)).lineLimit(2)
+                .padding(.horizontal, Space.s12).padding(.top, Space.s12).padding(.bottom, Space.s8)
             ForEach(Array(rows.enumerated()), id: \.offset) { j, row in
-                HStack(spacing: 6) {
-                    Text(row).font(.system(size: 11, weight: j == highlight ? .semibold : .regular))
+                HStack(spacing: Space.s8) {
+                    Text(row).font(.text(TextSize.caption, j == highlight ? .semibold : .regular))
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     if isToggle {
-                        Capsule().fill(j == highlight ? green : Color(white: 0.85))
+                        Capsule().fill(j == highlight ? Palette.accent : Palette.borderStrong)
                             .frame(width: 26, height: 15)
                             .overlay(alignment: j == highlight ? .trailing : .leading) {
-                                Circle().fill(.white).frame(width: 11).padding(2)
+                                Circle().fill(Palette.background).frame(width: 11).padding(Space.s2)
                             }
                     }
                 }
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(j == highlight ? green.opacity(0.14) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8)
-                    .stroke(j == highlight ? green : Color.clear, lineWidth: 1.5))
-                .padding(.horizontal, 6)
+                .padding(.horizontal, Space.s12).padding(.vertical, Space.s8)
+                .background(j == highlight ? Palette.accentSoft : Color.clear,
+                            in: RoundedRectangle(cornerRadius: Radius.md))
+                .overlay(RoundedRectangle(cornerRadius: Radius.md)
+                    .stroke(j == highlight ? Palette.accent : Color.clear, lineWidth: 1.5))
+                .padding(.horizontal, Space.s8)
             }
             Spacer(minLength: 0)
         }
         .frame(width: 150, height: 210)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color(white: 0.82), lineWidth: 1.5))
+        .background(Palette.background, in: RoundedRectangle(cornerRadius: Hero.phoneCorner))
+        .overlay(RoundedRectangle(cornerRadius: Hero.phoneCorner).stroke(Palette.borderStrong, lineWidth: 1.5))
     }
 }
 
