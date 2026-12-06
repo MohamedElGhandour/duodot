@@ -17,6 +17,6 @@ Features are built one at a time, in this order:
 - `android/`: phone app (Kotlin).
 - `mac/`: Mac app (Swift).
 
-Everything runs over the USB cable (ADB). Wi-Fi and Bluetooth are not used.
+For now everything runs over the USB cable (ADB). A Wi-Fi connection is planned later.
 
 Target devices: Samsung Galaxy S26 Ultra and MacBook (Apple Silicon).
