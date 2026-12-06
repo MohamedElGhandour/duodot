@@ -69,15 +69,72 @@ func runEngine(_ command: String) -> String? {
     return message.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
+// Auto-tethering: switch the phone into USB tethering over ADB (USB debugging).
+// ponytail: uses the adb already on the Mac (Android Studio / Homebrew); bundle adb when we ship to others.
+let adbPath: String? = [
+    NSHomeDirectory() + "/Library/Android/sdk/platform-tools/adb",
+    "/opt/homebrew/bin/adb",
+    "/usr/local/bin/adb",
+].first { FileManager.default.isExecutableFile(atPath: $0) }
+
+@discardableResult
+func adb(_ args: [String]) -> String {
+    guard let adbPath else { return "" }
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: adbPath)
+    p.arguments = args
+    let out = Pipe()
+    p.standardOutput = out
+    p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return "" }
+    let data = out.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return String(decoding: data, as: UTF8.self)
+}
+
+// Turns on USB tethering on every authorized phone that has it off.
+// Returns true if a phone is plugged in but hasn't approved this Mac for USB debugging.
+func startTethering() -> Bool {
+    var needsApproval = false
+    for line in adb(["devices"]).split(separator: "\n").dropFirst() {
+        let cols = line.split(separator: "\t")
+        guard cols.count == 2 else { continue }
+        if cols[1] == "unauthorized" { needsApproval = true; continue }
+        guard cols[1] == "device" else { continue }
+        let serial = String(cols[0])
+        if adb(["-s", serial, "shell", "svc usb getFunctions"]).contains("rndis") { continue }
+        adb(["-s", serial, "shell", "svc usb setFunctions rndis"])
+    }
+    return needsApproval
+}
+
 final class Model: ObservableObject {
     @Published var status = Status()
     @Published var error = ""
+    @Published var autoTether = UserDefaults.standard.object(forKey: "autoTether") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoTether, forKey: "autoTether") }
+    }
     private var timer: Timer?
+    @Published var needsApproval = false
+    private var lastTry = Date.distantPast
+    private let adbQueue = DispatchQueue(label: "wasl.adb")
     init() {
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
     }
-    func refresh() { status = readStatus() }
+    func refresh() {
+        status = readStatus()
+        // On, phone not tethering yet: ask it to start. At most every 10 s so a phone
+        // that refuses (or a user who just turned it off) isn't hammered.
+        if status.connected { needsApproval = false }
+        guard autoTether, adbPath != nil, status.on, !status.connected,
+              Date().timeIntervalSince(lastTry) > 10 else { return }
+        lastTry = Date()
+        adbQueue.async {
+            let approval = startTethering()
+            DispatchQueue.main.async { self.needsApproval = approval }
+        }
+    }
     func toggle() {
         let command = status.on ? "uninstall" : "install"
         error = ""
@@ -161,6 +218,8 @@ struct Panel: View {
 struct MainWindow: View {
     let status: Status
     var error = ""
+    @Binding var autoTether: Bool
+    var needsApproval = false
     let toggle: () -> Void
 
     private let features: [(String, String, Bool)] = [
@@ -178,7 +237,7 @@ struct MainWindow: View {
     private var detail: String {
         if !status.on { return "Turn on to use your phone's internet on this Mac" }
         if status.connected { return "Your Mac is online through your phone" }
-        return "Plug in your phone and turn on USB tethering"
+        return "Plug in your phone with a cable"
     }
 
     var body: some View {
@@ -239,6 +298,24 @@ struct MainWindow: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 12)
+
+                    Toggle(isOn: $autoTether) {
+                        Text("Turn on USB tethering on the phone for me")
+                            .font(.system(size: 14))
+                    }
+                    .toggleStyle(.switch)
+                    .tint(Color(red: 0.13, green: 0.70, blue: 0.40))
+                    .disabled(adbPath == nil)
+                    .padding(.top, 8)
+                    if needsApproval {
+                        Text("On your phone, tap Allow on “Allow USB debugging?” and tick Always allow")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color(red: 0.85, green: 0.5, blue: 0.0))
+                    }
+                    if adbPath == nil {
+                        Text("Needs adb (Android Studio or Homebrew)")
+                            .font(.system(size: 12)).foregroundStyle(Color(white: 0.55))
+                    }
                 }
                 Spacer()
                 if status.connected {
@@ -282,7 +359,7 @@ struct WaslApp: App {
     var body: some Scene {
         // Opening the app shows the panel as a small window; the menu bar icon stays too.
         Window("Wasl", id: "main") {
-            MainWindow(status: model.status, error: model.error, toggle: model.toggle)
+            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, needsApproval: model.needsApproval, toggle: model.toggle)
                 .frame(minWidth: 900, minHeight: 600)
                 .onAppear { NSApp.activate(ignoringOtherApps: true) }
         }
