@@ -231,6 +231,7 @@ struct MainWindow: View {
     var needsApproval = false
     var showGuide = false
     let toggle: () -> Void
+    @State private var guideOpen = false
 
     private let features: [(String, String, Bool)] = [
         ("Internet", "antenna.radiowaves.left.and.right", true),
@@ -287,15 +288,20 @@ struct MainWindow: View {
                 Spacer()
                 VStack(spacing: Space.s16) {
                     ZStack {
-                        Circle().fill((status.connected ? Palette.accentSoft : Palette.fill))
-                            .frame(width: showGuide ? Hero.circleCompact : Hero.circle,
-                                   height: showGuide ? Hero.circleCompact : Hero.circle)
+                        Circle().fill(status.connected ? Palette.accentSoft : Palette.fill)
+                            .frame(width: Hero.circle, height: Hero.circle)
                         Image(systemName: status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
-                            .font(.system(size: showGuide ? Hero.glyphCompact : Hero.glyph, weight: .medium))
+                            .font(.system(size: Hero.glyph, weight: .medium))
                             .foregroundStyle(tint)
                     }
                     Text(title).font(.text(TextSize.display, .bold)).padding(.top, Space.s8)
                     Text(detail).font(.text(TextSize.subhead)).foregroundStyle(Palette.textSecondary)
+                    if showGuide {
+                        Button("Show me how") { guideOpen = true }
+                            .buttonStyle(.plain)
+                            .font(.text(TextSize.body, .semibold))
+                            .foregroundStyle(Palette.accent)
+                    }
                     if !error.isEmpty {
                         Text(error).font(.text(TextSize.callout))
                             .foregroundStyle(Palette.danger)
@@ -330,9 +336,6 @@ struct MainWindow: View {
                     }
                 }
                 Spacer()
-                if showGuide {
-                    TetherGuide().padding(.horizontal, Space.s32).padding(.bottom, Space.s24)
-                }
                 if status.connected {
                     HStack(spacing: 0) {
                         info("Phone", phoneName)
@@ -349,6 +352,27 @@ struct MainWindow: View {
         }
         .foregroundStyle(Palette.text)
         .environment(\.colorScheme, .light)
+        // Opens by itself when the guide becomes needed (once per wait); "Show me how" reopens it.
+        .onChange(of: showGuide) { _, needed in guideOpen = needed }
+        .onAppear { guideOpen = showGuide }
+        .sheet(isPresented: $guideOpen) {
+            VStack(spacing: Space.s24) {
+                TetherGuide()
+                Button { guideOpen = false } label: {
+                    Text("Done")
+                        .font(.text(TextSize.body, .semibold))
+                        .frame(width: 160, height: Control.lg)
+                        .foregroundStyle(Palette.background)
+                        .background(Palette.text, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(Space.s32)
+            .background(Palette.background)
+            .foregroundStyle(Palette.text)
+            .environment(\.colorScheme, .light)
+        }
     }
 
     // "SAMSUNG SAMSUNG_Android (04e8:6864)" -> "Samsung phone"
@@ -443,7 +467,11 @@ struct WaslApp: App {
         Window("Wasl", id: "main") {
             MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle)
                 .frame(minWidth: 900, minHeight: 600)
-                .onAppear { NSApp.activate(ignoringOtherApps: true) }
+                .onAppear {
+                    // Wasl is light only: without this, Dark mode paints sheet frames and borders dark.
+                    NSApp.appearance = NSAppearance(named: .aqua)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 720)
