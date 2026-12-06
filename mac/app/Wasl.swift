@@ -465,8 +465,10 @@ struct WaslApp: App {
                 .onAppear {
                     // Wasl is light only: without this, Dark mode paints sheet frames and borders dark.
                     NSApp.appearance = NSAppearance(named: .aqua)
+                    NSApp.setActivationPolicy(.regular)  // Dock icon while the window is open
                     NSApp.activate(ignoringOtherApps: true)
                 }
+                .onDisappear { NSApp.setActivationPolicy(.accessory) }  // back to menu bar only
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 720)
