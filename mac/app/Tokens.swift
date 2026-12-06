@@ -67,6 +67,16 @@ enum Palette {
     static let danger = Color(red: 0.8, green: 0.2, blue: 0.2)
     static let warning = Color(red: 0.85, green: 0.5, blue: 0.0)
     static let scrim = Color.black.opacity(0.35)  // behind the play mark on video thumbnails
+    static let veil = Color.white.opacity(0.92)     // pinned month headers over the photo grid
+}
+
+enum Motion {
+    static let fade: Double = 0.2   // gallery thumbnails fading in
+    static let wheel: Double = 0.22 // one mouse-wheel notch gliding to its stop
+}
+
+enum Scroll {
+    static let wheelStep: CGFloat = 40  // points per mouse-wheel line (AppKit's default is 10)
 }
 
 extension Font {

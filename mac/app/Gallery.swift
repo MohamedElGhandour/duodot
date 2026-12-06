@@ -4,6 +4,7 @@
 import SwiftUI
 import ImageIO
 import CoreImage
+import CryptoKit
 
 let photoExtensions = ["jpg", "jpeg", "png", "heic", "heif", "webp", "gif"]
 let videoExtensions = ["mp4", "mov", "3gp", "mkv", "webm"]
@@ -41,33 +42,86 @@ func adbData(_ args: [String]) -> Data {
 }
 
 private let thumbCache = NSCache<NSString, NSImage>()
-private let thumbQueue = DispatchQueue(label: "wasl.thumbs", attributes: .concurrent)
-private let thumbSlots = DispatchSemaphore(value: 4)  // ponytail: 4 adb calls at once; raise if the cable has room
+private let thumbOps: OperationQueue = {
+    let q = OperationQueue()
+    q.maxConcurrentOperationCount = 4  // ponytail: 4 adb calls at once; raise if the cable has room
+    q.qualityOfService = .userInitiated
+    return q
+}()
+private let thumbDir: URL = {
+    let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.wasl/thumbs")
+    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}()
+private final class Box { var image: NSImage? }
 
-func thumbnail(_ serial: String, _ path: String) async -> NSImage? {
-    if let hit = thumbCache.object(forKey: path as NSString) { return hit }
-    return await withCheckedContinuation { done in
-        thumbQueue.async {
-            thumbSlots.wait()
-            defer { thumbSlots.signal() }
-            let size = [kCGImageSourceThumbnailMaxPixelSize: 360, kCGImageSourceCreateThumbnailWithTransform: true] as [CFString: Any]
-            func make(_ data: Data, embeddedOnly: Bool) -> NSImage? {
-                guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-                var opts = size
-                if embeddedOnly { opts[kCGImageSourceCreateThumbnailFromImageIfAbsent] = false }
-                else { opts[kCGImageSourceCreateThumbnailFromImageAlways] = true }
-                guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
-                return NSImage(cgImage: cg, size: .zero)
-            }
-            let quoted = shellQuote(path), headSize = 131072
-            let head = adbData(["-s", serial, "exec-out", "head -c \(headSize) \(quoted)"])
-            let whole = head.count < headSize
-            let image = (whole ? nil : embeddedPreview(head)).map { NSImage(cgImage: $0, size: .zero) }
-                ?? make(whole ? head : adbData(["-s", serial, "exec-out", "cat \(quoted)"]), embeddedOnly: false)
-            if let image { thumbCache.setObject(image, forKey: path as NSString) }
-            done.resume(returning: image)
-        }
+/// Same photo, same size and date: same thumbnail. A changed file gets a new key.
+private func thumbKey(_ f: PhoneFile) -> String {
+    Insecure.MD5.hash(data: Data("\(f.id)|\(f.size)|\(f.modified.timeIntervalSince1970)".utf8))
+        .map { String(format: "%02x", $0) }.joined()
+}
+
+/// Memory, then disk, then the phone, at most 4 at a time and never on the main thread.
+/// Cancelling the calling task (its cell scrolled away) drops the fetch before it reaches adb.
+func thumbnail(_ serial: String, _ f: PhoneFile, priority: Operation.QueuePriority = .normal) async -> NSImage? {
+    let key = thumbKey(f)
+    if let hit = thumbCache.object(forKey: key as NSString) { return hit }
+    let op = BlockOperation(), box = Box()
+    op.queuePriority = priority
+    op.addExecutionBlock { [unowned op] in
+        if !op.isCancelled { box.image = loadThumb(serial, f.remote ?? "", key) }
     }
+    return await withTaskCancellationHandler {
+        await withCheckedContinuation { done in
+            op.completionBlock = { done.resume(returning: box.image) }
+            thumbOps.addOperation(op)
+        }
+    } onCancel: { op.cancel() }
+}
+
+private func loadThumb(_ serial: String, _ path: String, _ key: String) -> NSImage? {
+    let file = thumbDir.appendingPathComponent(key + ".jpg")
+    if let disk = NSImage(contentsOf: file) {
+        thumbCache.setObject(disk, forKey: key as NSString)
+        return disk
+    }
+    let quoted = shellQuote(path), headSize = 131072
+    let head = adbData(["-s", serial, "exec-out", "head -c \(headSize) \(quoted)"])
+    let whole = head.count < headSize
+    guard let cg = (whole ? nil : embeddedPreview(head))
+            ?? downsample(whole ? head : adbData(["-s", serial, "exec-out", "cat \(quoted)"])) else { return nil }
+    let image = NSImage(cgImage: cg, size: .zero)
+    thumbCache.setObject(image, forKey: key as NSString)
+    try? NSBitmapImageRep(cgImage: cg).representation(using: .jpeg, properties: [.compressionFactor: 0.8])?.write(to: file)
+    return image
+}
+
+/// A 360 px thumbnail of a whole image file (screenshots, PNGs, saved pictures).
+private func downsample(_ data: Data) -> CGImage? {
+    guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    let opts = [kCGImageSourceThumbnailMaxPixelSize: 360, kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceCreateThumbnailFromImageAlways: true] as CFDictionary
+    return CGImageSourceCreateThumbnailAtIndex(src, 0, opts)
+}
+
+/// Warms the next rows past the bottom edge. Only the newest few stay queued, so a fast scroll drops stale ones.
+@MainActor private var prefetches: [Task<Void, Never>] = []
+@MainActor func prefetchThumb(_ serial: String, _ f: PhoneFile) {
+    guard !isVideo(f.name) else { return }
+    prefetches.append(Task { _ = await thumbnail(serial, f, priority: .low) })
+    if prefetches.count > 12 { prefetches.removeFirst().cancel() }
+}
+
+/// Photos grouped by month, newest month first; built once per listing, not on every redraw.
+func byMonth(_ photos: [PhoneFile]) -> [(String, [PhoneFile])] {
+    let f = DateFormatter()
+    f.dateFormat = "LLLL yyyy"
+    var out: [(String, [PhoneFile])] = []
+    for p in photos {
+        let m = f.string(from: p.modified)
+        if out.last?.0 == m { out[out.count - 1].1.append(p) } else { out.append((m, [p])) }
+    }
+    return out
 }
 
 /// The small JPEG cameras tuck inside the EXIF block, cut out by hand and turned upright.
@@ -88,29 +142,18 @@ struct PhotoGrid: View {
     @ObservedObject var model: FilesModel
     @State private var selection: String?
 
-    // Photos grouped by month, newest month first.
-    private var months: [(String, [PhoneFile])] {
-        let f = DateFormatter()
-        f.dateFormat = "LLLL yyyy"
-        var out: [(String, [PhoneFile])] = []
-        for p in model.photos {
-            let m = f.string(from: p.modified)
-            if out.last?.0 == m { out[out.count - 1].1.append(p) } else { out.append((m, [p])) }
-        }
-        return out
-    }
-
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: Space.s4)], alignment: .leading,
-                      spacing: Space.s4, pinnedViews: []) {
-                ForEach(months, id: \.0) { month, photos in
+                      spacing: Space.s4, pinnedViews: [.sectionHeaders]) {
+                ForEach(model.months, id: \.0) { month, photos in
                     Section {
                         ForEach(photos) { cell($0) }
                     } header: {
                         Text(month).font(.text(TextSize.subhead, .semibold))
-                            .padding(.top, Space.s16).padding(.bottom, Space.s4)
+                            .padding(.top, Space.s16).padding(.bottom, Space.s8)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.veil)  // pinned: soft white over the photos
                     }
                 }
             }
@@ -123,7 +166,12 @@ struct PhotoGrid: View {
     }
 
     private func cell(_ f: PhoneFile) -> some View {
-        Thumb(serial: model.serial ?? "", path: f.remote ?? "")
+        Thumb(serial: model.serial ?? "", file: f)
+            .onAppear {  // the next two rows or so, before they scroll in
+                if let i = model.photoIndex[f.id], i + 10 < model.photos.count {
+                    prefetchThumb(model.serial ?? "", model.photos[i + 10])
+                }
+            }
             .overlay {
                 if selection == f.id {
                     RoundedRectangle(cornerRadius: Radius.md).stroke(Palette.accent, lineWidth: 3)
@@ -151,26 +199,29 @@ struct PhotoGrid: View {
     }
 }
 
-/// One square thumbnail; loads when it scrolls into view.
+/// One fixed square; the thumbnail fades in over the grey when it arrives, so nothing moves.
 struct Thumb: View {
     let serial: String
-    let path: String
+    let file: PhoneFile
     @State private var image: NSImage?
 
     var body: some View {
         Palette.fill
             .aspectRatio(1, contentMode: .fit)
             .overlay {
-                if let image { Image(nsImage: image).resizable().scaledToFill() }
+                if let image { Image(nsImage: image).resizable().scaledToFill().transition(.opacity) }
             }
             .overlay {
                 // ponytail: videos get a play mark, no frame; their index sits at the file's end, so a frame means pulling the whole video
-                if isVideo(path) {
+                if isVideo(file.name) {
                     Image(systemName: "play.circle.fill").font(.system(size: Hero.stateGlyph))
                         .foregroundStyle(Palette.background, Palette.scrim)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.md))
-            .task(id: path) { if !isVideo(path) { image = await thumbnail(serial, path) } }
+            .task(id: file.id) {  // cancelled when the cell scrolls away
+                guard !isVideo(file.name), let thumb = await thumbnail(serial, file) else { return }
+                withAnimation(.easeOut(duration: Motion.fade)) { image = thumb }
+            }
     }
 }
