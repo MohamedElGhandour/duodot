@@ -630,7 +630,12 @@ struct UsageCard<Header: View>: View {
 /// Data used in one month, with ‹ › to step through months. Opens on the current month.
 struct MonthUsageCard: View {
     let months: [String: (down: Int64, up: Int64)]
-    @State private var offset = 0  // 0 = this month, -1 = last month, …
+    @State private var offset: Int  // 0 = this month, -1 = last month, …
+
+    init(months: [String: (down: Int64, up: Int64)], offset: Int = 0) {
+        self.months = months
+        _offset = State(initialValue: offset)
+    }
 
     private var month: Date {
         Calendar.current.date(byAdding: .month, value: offset, to: Date()) ?? Date()
