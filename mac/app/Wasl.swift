@@ -129,8 +129,14 @@ final class Model: ObservableObject {
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
     }
+    private var loaded = false
+
     func refresh() {
+        let was = status.connected
         status = readStatus()
+        // Sound when the link changes (not on the first read at launch).
+        if loaded, was != status.connected { NSSound(named: status.connected ? "Glass" : "Funk")?.play() }
+        loaded = true
         // On, phone not tethering yet: ask it to start. At most every 10 s so a phone
         // that refuses (or a user who just turned it off) isn't hammered.
         if status.connected || !status.on { needsApproval = false; waitingSince = nil }
