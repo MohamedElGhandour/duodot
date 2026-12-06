@@ -499,8 +499,7 @@ struct ItemActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { open(f) }
-            .onTapGesture { selection = f.id }
+            .onTapGesture { if isDoubleClick(f.id) { open(f) } else { selection = f.id } }
             .onDrag { phoneDrag(f, model) }
             .contextMenu {
                 Button("Open") { open(f) }
@@ -515,6 +514,16 @@ struct ItemActions: ViewModifier {
     private func save() {
         model.pull(f, to: downloads) { if let url = $0 { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
     }
+}
+
+/// One tap handler instead of a single- plus a double-click gesture: with both, SwiftUI holds every single
+/// click until the double-click time has passed (~0.35 s) before selecting. Here the first click selects at
+/// once and a second click on the same item, within the Mac's double-click time, opens it.
+@MainActor private var lastClick = (id: "", at: Date.distantPast)
+@MainActor func isDoubleClick(_ id: String) -> Bool {
+    let double = lastClick.id == id && Date().timeIntervalSince(lastClick.at) < NSEvent.doubleClickInterval
+    lastClick = double ? ("", .distantPast) : (id, Date())  // a third click starts over
+    return double
 }
 
 func isMedia(_ name: String) -> Bool {

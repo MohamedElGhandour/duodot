@@ -221,8 +221,7 @@ struct PhotoGrid: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { open(f) }
-            .onTapGesture { selection = f.id }
+            .onTapGesture { if isDoubleClick(f.id) { open(f) } else { selection = f.id } }  // select at once, open on the second click
             .onDrag { phoneDrag(f, model) }
             .contextMenu {
                 Button("Open") { open(f) }
