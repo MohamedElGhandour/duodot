@@ -117,6 +117,13 @@ final class Model: ObservableObject {
     private var timer: Timer?
     @Published var needsApproval = false
     private var lastTry = Date.distantPast
+    private var waitingSince: Date?
+    // Backup: show how to turn on tethering by hand when Wasl can't do it.
+    var showGuide: Bool {
+        guard status.on, !status.connected else { return false }
+        if !autoTether || adbPath == nil || needsApproval { return true }
+        return Date().timeIntervalSince(waitingSince ?? Date()) > 15 // auto-start didn't work
+    }
     private let adbQueue = DispatchQueue(label: "wasl.adb")
     init() {
         refresh()
@@ -126,7 +133,8 @@ final class Model: ObservableObject {
         status = readStatus()
         // On, phone not tethering yet: ask it to start. At most every 10 s so a phone
         // that refuses (or a user who just turned it off) isn't hammered.
-        if status.connected { needsApproval = false }
+        if status.connected || !status.on { needsApproval = false; waitingSince = nil }
+        else if waitingSince == nil { waitingSince = Date() }
         guard autoTether, adbPath != nil, status.on, !status.connected,
               Date().timeIntervalSince(lastTry) > 10 else { return }
         lastTry = Date()
@@ -220,6 +228,7 @@ struct MainWindow: View {
     var error = ""
     @Binding var autoTether: Bool
     var needsApproval = false
+    var showGuide = false
     let toggle: () -> Void
 
     private let features: [(String, String, Bool)] = [
@@ -277,9 +286,9 @@ struct MainWindow: View {
                 Spacer()
                 VStack(spacing: 16) {
                     ZStack {
-                        Circle().fill(tint.opacity(0.12)).frame(width: 160, height: 160)
+                        Circle().fill(tint.opacity(0.12)).frame(width: showGuide ? 96 : 160, height: showGuide ? 96 : 160)
                         Image(systemName: status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
-                            .font(.system(size: 64, weight: .medium))
+                            .font(.system(size: showGuide ? 40 : 64, weight: .medium))
                             .foregroundStyle(tint)
                     }
                     Text(title).font(.system(size: 36, weight: .bold)).padding(.top, 8)
@@ -318,6 +327,9 @@ struct MainWindow: View {
                     }
                 }
                 Spacer()
+                if showGuide {
+                    TetherGuide().padding(.horizontal, 32).padding(.bottom, 28)
+                }
                 if status.connected {
                     HStack(spacing: 0) {
                         info("Phone", phoneName)
@@ -351,6 +363,73 @@ struct MainWindow: View {
     }
 }
 
+// Backup when Wasl can't switch the phone itself: three drawn Samsung settings screens.
+struct TetherGuide: View {
+    private let steps: [(String, String, [String], Int)] = [
+        ("Open Settings, tap Connections", "Settings",
+         ["Connections", "Connected devices", "Display", "Battery"], 0),
+        ("Tap Mobile Hotspot and Tethering", "Connections",
+         ["Wi-Fi", "Bluetooth", "Mobile networks", "Mobile Hotspot and Tethering"], 3),
+        ("Turn on USB tethering", "Mobile Hotspot and Tethering",
+         ["Mobile Hotspot", "Bluetooth tethering", "USB tethering"], 2),
+    ]
+    private let green = Color(red: 0.13, green: 0.70, blue: 0.40)
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Turn on USB tethering on your phone").font(.system(size: 16, weight: .semibold))
+            HStack(alignment: .top, spacing: 28) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                    VStack(spacing: 10) {
+                        phone(title: step.1, rows: step.2, highlight: step.3, isToggle: i == 2)
+                        HStack(alignment: .top, spacing: 6) {
+                            Text("\(i + 1)").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                                .frame(width: 20, height: 20).background(Color.black, in: Circle())
+                            Text(step.0).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(width: 170, alignment: .leading)
+                    }
+                }
+            }
+            Text("Tip: make it automatic in Developer options → Default USB configuration → USB tethering")
+                .font(.system(size: 12)).foregroundStyle(Color(white: 0.55))
+        }
+    }
+
+    private func phone(title: String, rows: [String], highlight: Int, isToggle: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Capsule().fill(Color(white: 0.85)).frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity).padding(.top, 8)
+            Text(title).font(.system(size: 13, weight: .bold)).lineLimit(2)
+                .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
+            ForEach(Array(rows.enumerated()), id: \.offset) { j, row in
+                HStack(spacing: 6) {
+                    Text(row).font(.system(size: 11, weight: j == highlight ? .semibold : .regular))
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if isToggle {
+                        Capsule().fill(j == highlight ? green : Color(white: 0.85))
+                            .frame(width: 26, height: 15)
+                            .overlay(alignment: j == highlight ? .trailing : .leading) {
+                                Circle().fill(.white).frame(width: 11).padding(2)
+                            }
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(j == highlight ? green.opacity(0.14) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8)
+                    .stroke(j == highlight ? green : Color.clear, lineWidth: 1.5))
+                .padding(.horizontal, 6)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(width: 150, height: 210)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color(white: 0.82), lineWidth: 1.5))
+    }
+}
+
 #if !PREVIEW
 @main
 struct WaslApp: App {
@@ -359,7 +438,7 @@ struct WaslApp: App {
     var body: some Scene {
         // Opening the app shows the panel as a small window; the menu bar icon stays too.
         Window("Wasl", id: "main") {
-            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, needsApproval: model.needsApproval, toggle: model.toggle)
+            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle)
                 .frame(minWidth: 900, minHeight: 600)
                 .onAppear { NSApp.activate(ignoringOtherApps: true) }
         }
