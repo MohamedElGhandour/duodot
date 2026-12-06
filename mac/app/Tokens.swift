@@ -74,6 +74,70 @@ enum Palette {
 enum Motion {
     static let fade: Double = 0.2   // gallery thumbnails fading in
     static let wheel: Double = 0.12 // one mouse-wheel notch gliding to its stop (most of it in the first 50 ms)
+    static let hover: Double = 0.12 // hover and press feedback
+}
+
+// Interaction: every button and tap target reacts to the pointer the same way.
+enum Feedback {
+    static let hoverDim: Double = 0.78   // a button under the pointer
+    static let pressDim: Double = 0.6    // while it's held down
+    static let pressScale: CGFloat = 0.97
+    static let hoverGrow: CGFloat = 1.03 // photos under the pointer
+}
+
+/// Buttons dim a little on hover and shrink a touch while pressed. Rows (sidebar) get a grey fill instead.
+struct WaslButtonStyle: ButtonStyle {
+    var row = false
+
+    func makeBody(configuration: Configuration) -> some View { Pointer(configuration: configuration, row: row) }
+
+    private struct Pointer: View {
+        let configuration: Configuration
+        let row: Bool
+        @State private var hovered = false
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            let hot = hovered && enabled, pressed = configuration.isPressed && enabled
+            configuration.label
+                .background {
+                    if row && hot { RoundedRectangle(cornerRadius: Radius.lg).fill(Palette.fill) }
+                }
+                .opacity(row ? 1 : pressed ? Feedback.pressDim : hot ? Feedback.hoverDim : 1)
+                .scaleEffect(pressed ? Feedback.pressScale : 1)
+                .animation(.easeOut(duration: Motion.hover), value: hot)
+                .animation(.easeOut(duration: Motion.hover), value: pressed)
+                .onHover { hovered = $0 }
+        }
+    }
+}
+
+extension ButtonStyle where Self == WaslButtonStyle {
+    static var wasl: WaslButtonStyle { WaslButtonStyle() }
+    static var waslRow: WaslButtonStyle { WaslButtonStyle(row: true) }
+}
+
+/// Grey fill under the pointer, for tap targets that aren't buttons (file rows and tiles).
+struct HoverFill: ViewModifier {
+    @State private var hovered = false
+    func body(content: Content) -> some View {
+        content
+            .background { if hovered { RoundedRectangle(cornerRadius: Radius.md).fill(Palette.fill) } }
+            .animation(.easeOut(duration: Motion.hover), value: hovered)
+            .onHover { hovered = $0 }
+    }
+}
+
+/// Photos grow slightly under the pointer.
+struct HoverGrow: ViewModifier {
+    @State private var hovered = false
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(hovered ? Feedback.hoverGrow : 1)
+            .zIndex(hovered ? 1 : 0)
+            .animation(.easeOut(duration: Motion.hover), value: hovered)
+            .onHover { hovered = $0 }
+    }
 }
 
 enum Scroll {

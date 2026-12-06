@@ -223,6 +223,7 @@ struct PhotoGrid: View {
                     RoundedRectangle(cornerRadius: Radius.md).stroke(Palette.accent, lineWidth: 3)
                 }
             }
+            .modifier(HoverGrow())
             .contentShape(Rectangle())
             .onTapGesture { if isDoubleClick(f.id) { open(f) } else { selection = f.id } }  // select at once, open on the second click
             .onDrag { phoneDrag(f, model) }
