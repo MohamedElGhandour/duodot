@@ -4,13 +4,14 @@
 set -eu
 cd "$(dirname "$0")"
 
+scripts/check-tokens.sh
 cargo build --release --manifest-path core/Cargo.toml
 
 APP=build/Wasl.app/Contents
 rm -rf build/Wasl.app
 mkdir -p "$APP/MacOS"
 
-swiftc -parse-as-library -O -o "$APP/MacOS/Wasl" app/Wasl.swift
+swiftc -parse-as-library -O -o "$APP/MacOS/Wasl" app/*.swift
 cp core/target/release/wasl "$APP/MacOS/wasl-engine"  # not "wasl": macOS names ignore case and it would overwrite Wasl
 
 cat > "$APP/Info.plist" <<'EOF'

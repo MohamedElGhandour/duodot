@@ -1,0 +1,84 @@
+// Wasl design system. Views use these names, never raw numbers or colors;
+// `mac/scripts/check-tokens.sh` fails the build if one slips in.
+// Structure follows Clutch's style system; the values are Wasl's own (light, 4-pt grid).
+import SwiftUI
+
+/// Spacing on a 4-pt grid (2 only for hairline gaps).
+enum Space {
+    static let s2: CGFloat = 2
+    static let s4: CGFloat = 4
+    static let s8: CGFloat = 8
+    static let s12: CGFloat = 12
+    static let s16: CGFloat = 16
+    static let s20: CGFloat = 20
+    static let s24: CGFloat = 24
+    static let s32: CGFloat = 32
+    static let s48: CGFloat = 48
+    static let s64: CGFloat = 64
+}
+
+/// Type scale, largest to smallest.
+enum TextSize {
+    static let display: CGFloat = 32  // the status ("Connected")
+    static let title: CGFloat = 22    // app name, panel status
+    static let headline: CGFloat = 18 // panel header
+    static let subhead: CGFloat = 16  // status explanation, section titles
+    static let body: CGFloat = 14     // default text, buttons, list items
+    static let callout: CGFloat = 13  // step text, errors
+    static let footnote: CGFloat = 12 // hints, labels
+    static let caption: CGFloat = 11  // badges, tiny UI text
+}
+
+/// Heights of buttons and list rows.
+enum Control {
+    static let sm: CGFloat = 28
+    static let md: CGFloat = 32
+    static let lg: CGFloat = 36
+}
+
+enum IconSize {
+    static let sm: CGFloat = 12
+    static let md: CGFloat = 16
+    static let lg: CGFloat = 20
+    static let xl: CGFloat = 24
+}
+
+/// Corner radii. Fully round shapes use Capsule() / Circle().
+enum Radius {
+    static let sm: CGFloat = 4
+    static let md: CGFloat = 8
+    static let lg: CGFloat = 12
+}
+
+/// Light-only palette.
+enum Palette {
+    static let background = Color.white
+    static let surface = Color(white: 0.975)     // cards on white (details row)
+    static let fill = Color(white: 0.94)         // selected row, badges, secondary button
+    static let border = Color(white: 0.92)       // dividers
+    static let borderStrong = Color(white: 0.84) // drawn phone outline, off switches
+    static let text = Color.black
+    static let textSecondary = Color(white: 0.5)
+    static let textTertiary = Color(white: 0.58)
+    static let idle = Color(white: 0.75)         // status icon when not connected
+    static let accent = Color(red: 0.13, green: 0.70, blue: 0.40)
+    static let accentSoft = accent.opacity(0.12)
+    static let danger = Color(red: 0.8, green: 0.2, blue: 0.2)
+    static let warning = Color(red: 0.85, green: 0.5, blue: 0.0)
+}
+
+extension Font {
+    /// A type-scale font: `.text(TextSize.body, .semibold)`.
+    static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight)
+    }
+}
+
+/// Illustration geometry (hero circle, drawn phone screens), not part of the scales.
+enum Hero {
+    static let circle: CGFloat = 160
+    static let circleCompact: CGFloat = 96
+    static let glyph: CGFloat = 64
+    static let glyphCompact: CGFloat = 40
+    static let phoneCorner: CGFloat = 20
+}
