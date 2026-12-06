@@ -43,16 +43,31 @@ func readStatus() -> Status {
 }
 
 // Runs the bundled engine as root through the standard macOS password prompt.
-func runEngine(_ command: String) {
-    guard let engine = Bundle.main.path(forAuxiliaryExecutable: "wasl-engine") else { return }
+// osascript, not NSAppleScript: this runs off the main thread, where
+// NSAppleScript is unsafe and failed silently. Returns an error message or nil.
+func runEngine(_ command: String) -> String? {
+    guard let engine = Bundle.main.path(forAuxiliaryExecutable: "wasl-engine") else {
+        return "Engine missing from the app"
+    }
     let quoted = "'" + engine.replacingOccurrences(of: "'", with: "'\\''") + "'"
     let script = "do shell script \"\(quoted) \(command)\" with administrator privileges"
-    var error: NSDictionary?
-    NSAppleScript(source: script)?.executeAndReturnError(&error)
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+    p.arguments = ["-e", script]
+    let err = Pipe()
+    p.standardError = err
+    p.standardOutput = FileHandle.nullDevice
+    do { try p.run() } catch { return error.localizedDescription }
+    p.waitUntilExit()
+    if p.terminationStatus == 0 { return nil }
+    let message = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    if message.contains("-128") { return nil } // user pressed Cancel
+    return message.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 final class Model: ObservableObject {
     @Published var status = Status()
+    @Published var error = ""
     private var timer: Timer?
     init() {
         refresh()
@@ -61,9 +76,13 @@ final class Model: ObservableObject {
     func refresh() { status = readStatus() }
     func toggle() {
         let command = status.on ? "uninstall" : "install"
+        error = ""
         DispatchQueue.global().async {
-            runEngine(command)
-            DispatchQueue.main.async { self.refresh() }
+            let message = runEngine(command)
+            DispatchQueue.main.async {
+                self.error = message ?? ""
+                self.refresh()
+            }
         }
     }
 }
@@ -71,6 +90,7 @@ final class Model: ObservableObject {
 // The white card shown when the menu bar icon is clicked. Always light mode.
 struct Panel: View {
     let status: Status
+    var error = ""
     let toggle: () -> Void
     let quit: () -> Void
 
@@ -87,39 +107,46 @@ struct Panel: View {
     }
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 26) {
             HStack {
-                Text("Wasl").font(.system(size: 15, weight: .semibold))
+                Text("Wasl").font(.system(size: 18, weight: .semibold))
                 Spacer()
                 Button("Quit", action: quit)
                     .buttonStyle(.plain)
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .foregroundStyle(Color(white: 0.55))
             }
 
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 ZStack {
-                    Circle().fill(tint.opacity(0.12)).frame(width: 64, height: 64)
+                    Circle().fill(tint.opacity(0.12)).frame(width: 96, height: 96)
                     Image(systemName: status.connected ? "cable.connector" : "cable.connector.slash")
-                        .font(.system(size: 26, weight: .medium))
+                        .font(.system(size: 40, weight: .medium))
                         .foregroundStyle(tint)
                 }
-                Text(title).font(.system(size: 17, weight: .semibold))
-                Text(detail).font(.system(size: 12)).foregroundStyle(Color(white: 0.5))
+                Text(title).font(.system(size: 24, weight: .semibold))
+                Text(detail).font(.system(size: 14)).foregroundStyle(Color(white: 0.5))
+                if !error.isEmpty {
+                    Text(error)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(4)
+                }
             }
 
             Button(action: toggle) {
                 Text(status.on ? "Turn off" : "Turn on")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 46)
                     .foregroundStyle(status.on ? Color.black : Color.white)
                     .background(status.on ? Color(white: 0.94) : Color.black,
-                                in: RoundedRectangle(cornerRadius: 9))
+                                in: RoundedRectangle(cornerRadius: 12))
             }
             .buttonStyle(.plain)
         }
-        .padding(20)
-        .frame(width: 280)
+        .padding(32)
+        .frame(width: 380)
         .foregroundStyle(Color.black)
         .background(Color.white)
         .environment(\.colorScheme, .light)
@@ -132,8 +159,16 @@ struct WaslApp: App {
     @StateObject private var model = Model()
 
     var body: some Scene {
+        // Opening the app shows the panel as a small window; the menu bar icon stays too.
+        Window("Wasl", id: "main") {
+            Panel(status: model.status, error: model.error, toggle: model.toggle) { NSApplication.shared.terminate(nil) }
+                .onAppear { NSApp.activate(ignoringOtherApps: true) }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+
         MenuBarExtra {
-            Panel(status: model.status, toggle: model.toggle) { NSApplication.shared.terminate(nil) }
+            Panel(status: model.status, error: model.error, toggle: model.toggle) { NSApplication.shared.terminate(nil) }
         } label: {
             Image(systemName: model.status.connected ? "cable.connector" : "cable.connector.slash")
         }
