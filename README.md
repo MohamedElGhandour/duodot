@@ -1,14 +1,22 @@
 # Tethrd
 
-Share your Android phone's internet with your Mac over a USB cable, the way USB tethering works on a Windows PC.
+Connect your Android phone to your Mac with a USB cable and use it from the Mac: its internet, its files, its camera, its screen.
 
-## Goal (v1)
+## Roadmap
 
-Plug the phone into the Mac with a cable → the Mac gets internet from the phone. Nothing else yet.
+Features are built one at a time, in this order:
+
+1. **USB tethering**: the Mac gets internet from the phone over the cable, like USB tethering on a Windows PC. *(current)*
+2. **File transfer**: move files between the phone and the Mac with drag and drop.
+3. **Phone camera as Mac webcam**: use the phone's camera in Mac apps.
+4. **Phone screen on Mac**: see and fully control the phone from the Mac.
+5. More to come.
 
 ## Parts
 
-- `android/` — phone app (Kotlin): runs the relay that carries the Mac's traffic out through the phone's connection.
-- `mac/` — Mac app (Swift): connects over the cable (ADB) and routes the Mac's traffic through the phone.
+- `android/`: phone app (Kotlin).
+- `mac/`: Mac app (Swift).
 
-Target devices: Samsung Galaxy S26 Ultra + MacBook (Apple Silicon).
+Everything runs over the USB cable (ADB). Wi-Fi and Bluetooth are not used.
+
+Target devices: Samsung Galaxy S26 Ultra and MacBook (Apple Silicon).
