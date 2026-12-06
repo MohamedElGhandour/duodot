@@ -12,6 +12,12 @@ rm -rf build/Wasl.app
 mkdir -p "$APP/MacOS"
 
 swiftc -parse-as-library -O -o "$APP/MacOS/Wasl" app/*.swift
+# App icon: render every size from mac/icon/AppIcon.swift, then pack it.
+mkdir -p "$APP/Resources" build/icon
+swiftc -O -o build/icon/render icon/AppIcon.swift
+rm -rf build/icon/AppIcon.iconset && build/icon/render build/icon/AppIcon.iconset
+iconutil -c icns -o "$APP/Resources/AppIcon.icns" build/icon/AppIcon.iconset
+
 cp core/target/release/wasl "$APP/MacOS/wasl-engine"  # not "wasl": macOS names ignore case and it would overwrite Wasl
 
 cat > "$APP/Info.plist" <<'EOF'
@@ -22,6 +28,7 @@ cat > "$APP/Info.plist" <<'EOF'
   <key>CFBundleName</key><string>Wasl</string>
   <key>CFBundleIdentifier</key><string>app.wasl</string>
   <key>CFBundleExecutable</key><string>Wasl</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
