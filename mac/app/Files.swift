@@ -177,6 +177,7 @@ struct FilesPage: View {
     @ObservedObject var model: FilesModel
     @State private var selection: PhoneFile.ID?
     @State private var dropping = false
+    @AppStorage("folderGrid") private var asGrid = false  // Folders as list rows or a grid of tiles
 
     var body: some View {
         VStack(spacing: 0) {
@@ -214,6 +215,7 @@ struct FilesPage: View {
             }
             Spacer()
             if model.loading { ProgressView().controlSize(.small) }
+            if !model.showPhotos { layoutSwitch }
             modeSwitch
             if !model.showPhotos {
                 Button(action: upload) {
@@ -273,14 +275,21 @@ struct FilesPage: View {
 
     private var list: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(model.items) { f in row(f) }
-                if model.items.isEmpty && !model.loading {
-                    Text("Empty folder. Drop files here to send them to the phone")
-                        .font(.text(TextSize.body)).foregroundStyle(Palette.textTertiary).padding(Space.s48)
+            if asGrid {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: Space.s12)], spacing: Space.s16) {
+                    ForEach(model.items) { f in tile(f) }
                 }
+                .padding(.horizontal, Space.s24).padding(.vertical, Space.s16)
+            } else {
+                LazyVStack(spacing: 0) {
+                    ForEach(model.items) { f in row(f) }
+                }
+                .padding(.horizontal, Space.s16).padding(.vertical, Space.s8)
             }
-            .padding(.horizontal, Space.s16).padding(.vertical, Space.s8)
+            if model.items.isEmpty && !model.loading {
+                Text("Empty folder. Drop files here to send them to the phone")
+                    .font(.text(TextSize.body)).foregroundStyle(Palette.textTertiary).padding(Space.s48)
+            }
         }
         .overlay {
             if dropping {
@@ -316,18 +325,50 @@ struct FilesPage: View {
         }
         .padding(.horizontal, Space.s12).frame(height: Control.lg)
         .background(selection == f.id ? Palette.fill : Color.clear, in: RoundedRectangle(cornerRadius: Radius.md))
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { openItem(f) }
-        .onTapGesture { selection = f.id }
-        .onDrag { phoneDrag(f, model) }
-        .contextMenu {
-            Button("Open") { openItem(f) }
-            Button("Save to Downloads") { model.pull(f, to: downloads) { if let url = $0 { NSWorkspace.shared.activateFileViewerSelecting([url]) } } }
+        .modifier(ItemActions(f: f, model: model, selection: $selection, open: openItem))
+    }
+
+    /// Grid tile: a square (the photo itself for pictures, an icon otherwise) with the name under it.
+    private func tile(_ f: PhoneFile) -> some View {
+        VStack(spacing: Space.s8) {
+            if !f.isDir && (isVideo(f.name) || UTType(filenameExtension: (f.name as NSString).pathExtension)?.conforms(to: .image) == true) {
+                Thumb(serial: model.serial ?? "", file: PhoneFile(name: f.name, isDir: false, size: f.size, modified: f.modified,
+                                                                remote: model.dir + "/" + f.name))
+            } else {
+                Palette.surface.aspectRatio(1, contentMode: .fit)
+                    .overlay {
+                        Image(systemName: f.isDir ? "folder.fill" : icon(f.name)).font(.system(size: Hero.stateGlyph))
+                            .foregroundStyle(f.isDir ? Palette.accent : Palette.textSecondary)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.md))
+            }
+            Text(f.name).font(.text(TextSize.footnote)).lineLimit(2).multilineTextAlignment(.center)
+                .truncationMode(.middle).frame(maxWidth: .infinity)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Open") { openItem(f) }
-        .accessibilityAction(named: "Save to Downloads") { model.pull(f, to: downloads) }
+        .padding(Space.s4)
+        .background(selection == f.id ? Palette.fill : Color.clear, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .modifier(ItemActions(f: f, model: model, selection: $selection, open: openItem))
+    }
+
+    /// List | Grid for the Folders view.
+    private var layoutSwitch: some View {
+        HStack(spacing: Space.s2) {
+            ForEach([false, true], id: \.self) { grid in
+                Button { asGrid = grid } label: {
+                    Image(systemName: grid ? "square.grid.2x2" : "list.bullet").font(.system(size: IconSize.sm, weight: .semibold))
+                        .frame(width: Control.sm, height: Control.sm)
+                        .foregroundStyle(asGrid == grid ? Palette.text : Palette.textSecondary)
+                        .background(asGrid == grid ? Palette.background : Color.clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(grid ? "Grid" : "List")
+                .accessibilityAddTraits(asGrid == grid ? .isSelected : [])
+                .help(grid ? "Show as grid" : "Show as list")
+            }
+        }
+        .padding(Space.s2)
+        .background(Palette.fill, in: Capsule())
     }
 
     private var transfers: some View {
@@ -445,6 +486,34 @@ enum SmoothWheel {
             c.timingFunction = CAMediaTimingFunction(name: .easeOut)
             clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: target))
         }
+    }
+}
+
+/// Click, double-click, drag to Finder, context menu and VoiceOver actions, shared by rows and tiles.
+struct ItemActions: ViewModifier {
+    let f: PhoneFile
+    let model: FilesModel
+    @Binding var selection: PhoneFile.ID?
+    let open: (PhoneFile) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { open(f) }
+            .onTapGesture { selection = f.id }
+            .onDrag { phoneDrag(f, model) }
+            .contextMenu {
+                Button("Open") { open(f) }
+                Button("Save to Downloads") { save() }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "Open") { open(f) }
+            .accessibilityAction(named: "Save to Downloads") { save() }
+    }
+
+    private func save() {
+        model.pull(f, to: downloads) { if let url = $0 { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
     }
 }
 
