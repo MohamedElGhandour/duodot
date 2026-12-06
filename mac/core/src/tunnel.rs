@@ -2,7 +2,7 @@
 //! IP packets from the tunnel onto the RNDIS link.
 
 use std::net::Ipv4Addr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
@@ -40,8 +40,9 @@ pub struct Tunnel {
 }
 
 impl Tunnel {
-    /// Bring the tunnel up for `lease` and start forwarding.
-    pub fn up(link: &Link, lease: Lease) -> Result<Self> {
+    /// Bring the tunnel up for `lease` and start forwarding. IP bytes sent to
+    /// the phone are added to `bytes_out`, which outlives the tunnel.
+    pub fn up(link: &Link, lease: Lease, bytes_out: Arc<AtomicU64>) -> Result<Self> {
         let gateway = lease
             .router
             .context("lease has no gateway; cannot route through the phone")?;
@@ -71,7 +72,7 @@ impl Tunnel {
         .context("publishing the tunnel as a network service")?;
 
         let shutdown = Arc::new(AtomicBool::new(false));
-        let reader = spawn_reader(utun.clone(), link, gateway, mtu, shutdown.clone());
+        let reader = spawn_reader(utun.clone(), link, gateway, mtu, shutdown.clone(), bytes_out);
 
         info!(
             "{name} up: {}/{} via {gateway}",
@@ -112,6 +113,7 @@ fn spawn_reader(
     gateway: Ipv4Addr,
     mtu: u16,
     shutdown: Arc<AtomicBool>,
+    bytes_out: Arc<AtomicU64>,
 ) -> JoinHandle<()> {
     let tx = link.tx.clone();
     let arp = link.arp.clone();
@@ -145,6 +147,7 @@ fn spawn_reader(
                     }
                 };
 
+                bytes_out.fetch_add(len as u64, Ordering::Relaxed);
                 tx.send(crate::netstack::ethernet::build(
                     gateway_mac,
                     host_mac,

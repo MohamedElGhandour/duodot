@@ -18,6 +18,7 @@ mod status;
 mod transport;
 mod tun;
 mod tunnel;
+mod usage;
 mod usb;
 
 const USAGE: &str = "\

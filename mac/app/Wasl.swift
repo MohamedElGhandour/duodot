@@ -6,6 +6,8 @@ import Foundation
 
 let socketPath = "/var/run/wasl.sock"
 let plistPath = "/Library/LaunchDaemons/app.wasl.core.plist"
+// Month totals, written by the engine: one "YYYY-MM <bytes in> <bytes out>" line per month.
+let usagePath = "/Library/Application Support/Wasl/usage"
 
 struct Status {
     var on = false          // daemon installed
@@ -13,11 +15,26 @@ struct Status {
     var address = ""
     var gateway = ""
     var device = ""
+    var hasUsage = false    // engine new enough to count bytes
+    var sessionIn: Int64 = 0  // bytes during this connection
+    var sessionOut: Int64 = 0
+    var months: [String: (down: Int64, up: Int64)] = [:]  // "2026-12" -> totals
+}
+
+func readUsage() -> [String: (down: Int64, up: Int64)] {
+    guard let text = try? String(contentsOfFile: usagePath, encoding: .utf8) else { return [:] }
+    var months: [String: (down: Int64, up: Int64)] = [:]
+    for line in text.split(separator: "\n") {
+        let cols = line.split(separator: " ")
+        guard cols.count == 3, let down = Int64(cols[1]), let up = Int64(cols[2]) else { continue }
+        months[String(cols[0])] = (down, up)
+    }
+    return months
 }
 
 // Reads one status line: "state=connected\taddress=…\t…".
 func readStatus() -> Status {
-    var s = Status(on: FileManager.default.fileExists(atPath: plistPath))
+    var s = Status(on: FileManager.default.fileExists(atPath: plistPath), months: readUsage())
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { return s }
     defer { close(fd) }
@@ -42,6 +59,8 @@ func readStatus() -> Status {
         if kv[0] == "address" && kv[1] != "-" { s.address = kv[1] }
         if kv[0] == "gateway" && kv[1] != "-" { s.gateway = kv[1] }
         if kv[0] == "device" && kv[1] != "-" { s.device = kv[1] }
+        if kv[0] == "bytes_in" { s.sessionIn = Int64(kv[1]) ?? 0; s.hasUsage = true }
+        if kv[0] == "bytes_out" { s.sessionOut = Int64(kv[1]) ?? 0 }
     }
     return s
 }
@@ -359,16 +378,28 @@ struct MainWindow: View {
                     }
                 }
                 Spacer()
-                if status.connected {
-                    HStack(spacing: 0) {
-                        info("Phone", phoneName)
-                        info("IP address", status.address.isEmpty ? "—" : status.address)
-                        info("Gateway", status.gateway.isEmpty ? "—" : status.gateway)
+                VStack(spacing: Space.s12) {
+                    if status.hasUsage || !status.months.isEmpty {
+                        HStack(spacing: Space.s12) {
+                            if status.connected && status.hasUsage {
+                                UsageCard(down: status.sessionIn, up: status.sessionOut) {
+                                    Text("This connection")
+                                }
+                            }
+                            MonthUsageCard(months: status.months)
+                        }
                     }
-                    .padding(.vertical, Space.s20)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
-                    .padding(Space.s32)
+                    if status.connected {
+                        HStack(spacing: 0) {
+                            info("Phone", phoneName)
+                            info("IP address", status.address.isEmpty ? "—" : status.address)
+                            info("Gateway", status.gateway.isEmpty ? "—" : status.gateway)
+                        }
+                        .padding(.vertical, Space.s20)
+                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
+                    }
                 }
+                .padding(Space.s32)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
@@ -546,5 +577,83 @@ struct LinkMark: View {
         .animation(.easeInOut, value: status.on)
         .animation(.easeInOut, value: on)
         .accessibilityHidden(true)  // the title under it says the state
+    }
+}
+
+/// "1.2 GB": decimal units, the way phone plans count data.
+func bytes(_ n: Int64) -> String {
+    let f = ByteCountFormatter()
+    f.countStyle = .decimal
+    f.allowsNonnumericFormatting = false  // "0 bytes", not "Zero KB"
+    return f.string(fromByteCount: n)
+}
+
+/// One usage number: a header, the total, and the download / upload split.
+struct UsageCard<Header: View>: View {
+    let down: Int64
+    let up: Int64
+    @ViewBuilder let header: Header
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            header.font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
+                .frame(height: Control.sm)
+            Text(bytes(down + up)).font(.text(TextSize.title, .semibold))
+                .accessibilityLabel("\(bytes(down + up)) used")
+            HStack(spacing: Space.s12) {
+                Label(bytes(down), systemImage: "arrow.down")
+                    .accessibilityLabel("\(bytes(down)) downloaded")
+                Label(bytes(up), systemImage: "arrow.up")
+                    .accessibilityLabel("\(bytes(up)) uploaded")
+            }
+            .font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary)
+        }
+        .padding(.horizontal, Space.s20).padding(.vertical, Space.s16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Data used in one month, with ‹ › to step through months. Opens on the current month.
+struct MonthUsageCard: View {
+    let months: [String: (down: Int64, up: Int64)]
+    @State private var offset = 0  // 0 = this month, -1 = last month, …
+
+    private var month: Date {
+        Calendar.current.date(byAdding: .month, value: offset, to: Date()) ?? Date()
+    }
+    private func key(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month], from: date)
+        return String(format: "%04d-%02d", c.year ?? 0, c.month ?? 0)
+    }
+    private var label: String { month.formatted(.dateTime.month(.wide).year()) }
+    // Keys sort as dates, so the oldest recorded month bounds the back arrow.
+    private var canGoBack: Bool { months.keys.contains { $0 < key(month) } }
+
+    var body: some View {
+        let total = months[key(month)] ?? (0, 0)
+        UsageCard(down: total.down, up: total.up) {
+            HStack(spacing: Space.s4) {
+                Text(label).foregroundStyle(Palette.text).font(.text(TextSize.footnote, .medium))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                arrow("chevron.left", "Previous month", enabled: canGoBack) { offset -= 1 }
+                arrow("chevron.right", "Next month", enabled: offset < 0) { offset += 1 }
+            }
+        }
+    }
+
+    private func arrow(_ icon: String, _ name: String, enabled: Bool, _ step: @escaping () -> Void) -> some View {
+        Button(action: step) {
+            Image(systemName: icon).font(.system(size: IconSize.sm, weight: .semibold))
+                .frame(width: Control.sm, height: Control.sm)
+                .foregroundStyle(enabled ? Palette.text : Palette.idle)
+                .background(Palette.background, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(name)
     }
 }

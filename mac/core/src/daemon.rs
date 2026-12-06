@@ -1,7 +1,7 @@
 //! The resident daemon: watch for the phone, hold the tunnel up while it is
 //! attached, restore the system on unplug.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ use log::{debug, error, info, warn};
 use crate::link::{self, Link, LinkEvent, SwitchableSink, TxLimits};
 use crate::status::{Status, StatusServer};
 use crate::tunnel::Tunnel;
-use crate::{device, service, signals};
+use crate::{device, service, signals, usage};
 
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -139,6 +139,16 @@ fn run_session(
     let mut tunnel: Option<Tunnel> = None;
     let mut next_keepalive = Instant::now() + KEEPALIVE_INTERVAL;
     let (mut last_in, mut last_out) = (0u64, 0u64);
+    // IP bytes to the phone; the link's own counter includes RNDIS framing.
+    let ip_out = Arc::new(AtomicU64::new(0));
+    // What has already been added to the month totals.
+    let (mut saved_in, mut saved_out) = (0u64, 0u64);
+    let mut save_usage = |bytes_in: u64, bytes_out: u64| {
+        if let Err(e) = usage::add(bytes_in - saved_in, bytes_out - saved_out) {
+            warn!("saving usage: {e:#}");
+        }
+        (saved_in, saved_out) = (bytes_in, bytes_out);
+    };
 
     let result = loop {
         if signals::requested() {
@@ -163,7 +173,7 @@ fn run_session(
                     sink.detach();
                     tunnel = None;
 
-                    match Tunnel::up(&link, *lease) {
+                    match Tunnel::up(&link, *lease, ip_out.clone()) {
                         Ok(t) => {
                             sink.attach(t.sink());
                             if let Some(s) = status {
@@ -201,8 +211,11 @@ fn run_session(
                 s.update(|st| {
                     st.packets_in = delivered;
                     st.packets_out = sent;
+                    st.bytes_in = bytes_in;
+                    st.bytes_out = ip_out.load(Ordering::Relaxed);
                 });
             }
+            save_usage(bytes_in, ip_out.load(Ordering::Relaxed));
             let rate = |bytes: u64, before: u64| {
                 (bytes.saturating_sub(before)) as f64 * 8.0 / KEEPALIVE_INTERVAL.as_secs_f64() / 1e6
             };
@@ -225,6 +238,11 @@ fn run_session(
     // link threads.
     sink.detach();
     drop(tunnel);
+    // The last few seconds since the previous keepalive.
+    save_usage(
+        sink.bytes_in.load(Ordering::Relaxed),
+        ip_out.load(Ordering::Relaxed),
+    );
     let _ = device.control.halt();
     link.shutdown();
     result
