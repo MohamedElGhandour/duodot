@@ -63,7 +63,6 @@ enum Palette {
     static let idle = Color(white: 0.75)         // status icon when not connected
     static let accent = Color(red: 0.13, green: 0.70, blue: 0.40)
     static let accentSoft = accent.opacity(0.12)
-    static let accentGlow = accent.opacity(0.9)
     static let danger = Color(red: 0.8, green: 0.2, blue: 0.2)
     static let warning = Color(red: 0.85, green: 0.5, blue: 0.0)
     static let scrim = Color.black.opacity(0.35)  // behind the play mark on video thumbnails
@@ -88,9 +87,10 @@ extension Font {
 
 /// Illustration geometry (hero circle, drawn phone screens), not part of the scales.
 enum Hero {
-    /// Night link mark: the size of one dot; the rest scales from it.
-    static let linkDot: CGFloat = 44
-    static let linkDotCompact: CGFloat = 28
+    static let circle: CGFloat = 160
+    static let circleCompact: CGFloat = 96
+    static let glyph: CGFloat = 64
+    static let glyphCompact: CGFloat = 40
     static let phoneCorner: CGFloat = 20
     static let stateGlyph: CGFloat = 40  // Files page: no phone / not approved
 }
