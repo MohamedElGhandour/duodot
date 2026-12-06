@@ -72,7 +72,7 @@ enum Palette {
 
 enum Motion {
     static let fade: Double = 0.2   // gallery thumbnails fading in
-    static let wheel: Double = 0.22 // one mouse-wheel notch gliding to its stop
+    static let wheel: Double = 0.12 // one mouse-wheel notch gliding to its stop (most of it in the first 50 ms)
 }
 
 enum Scroll {
