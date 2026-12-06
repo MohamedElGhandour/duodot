@@ -5,3 +5,5 @@ local.properties
 *.xcuserstate
 xcuserdata/
 DerivedData/
+target/
+mac/build/

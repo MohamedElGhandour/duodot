@@ -1,0 +1,34 @@
+[package]
+name = "wasl"
+description = "Wasl engine: Android USB tethering for macOS, in userspace"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/MohamedElGhandour/wasl"
+keywords = ["android", "tethering", "usb", "rndis", "macos"]
+categories = ["command-line-utilities", "network-programming"]
+
+# docs.rs builds on Linux by default, where this crate cannot compile.
+[package.metadata.docs.rs]
+targets = ["aarch64-apple-darwin"]
+
+[[bin]]
+name = "wasl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+core-foundation = "0.10"
+env_logger = "0.11"
+futures-lite = "2"
+libc = "0.2"
+log = "0.4"
+nusb = "0.2"
+system-configuration = "0.8"
+thiserror = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

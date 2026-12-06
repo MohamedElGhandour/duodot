@@ -16,8 +16,15 @@ Features are built one at a time, in this order:
 
 ## Parts
 
-- `android/`: phone app (Kotlin).
-- `mac/`: Mac app (Swift).
+- `mac/core/`: the engine (Rust). Speaks RNDIS to the phone in userspace and gives the Mac a network connection. Runs as a background service with admin rights.
+- `mac/app/`: the menu bar app (SwiftUI). One status line and one on/off button.
+- `android/`: phone app (Kotlin), for later features.
+
+Build the Mac app: `mac/build.sh` → `mac/build/Wasl.app`.
+
+## Credits
+
+The engine in `mac/core/` started from [muta](https://github.com/jost-s/macos-usb-tether-android) by Jost Schulte (MIT, see `mac/core/LICENSE-muta`).
 
 For now everything runs over the USB cable (ADB). A Wi-Fi connection is planned later.
 
