@@ -185,6 +185,12 @@ fn run_session(
                                     st.address = Some(lease.ip);
                                     st.gateway = lease.router;
                                     st.dns = lease.dns;
+                                    // A new lease mid-connection keeps the clock running.
+                                    if st.since == 0 {
+                                        st.since = std::time::SystemTime::now()
+                                            .duration_since(std::time::UNIX_EPOCH)
+                                            .map_or(0, |d| d.as_secs());
+                                    }
                                 });
                             }
                             tunnel = Some(t);

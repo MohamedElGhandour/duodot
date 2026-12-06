@@ -18,6 +18,7 @@ struct Status {
     var hasUsage = false    // engine new enough to count bytes
     var sessionIn: Int64 = 0  // bytes during this connection
     var sessionOut: Int64 = 0
+    var since: Date?          // when this connection came up
     var months: [String: (down: Int64, up: Int64)] = [:]  // "2026-12" -> totals
 }
 
@@ -61,6 +62,7 @@ func readStatus() -> Status {
         if kv[0] == "device" && kv[1] != "-" { s.device = kv[1] }
         if kv[0] == "bytes_in" { s.sessionIn = Int64(kv[1]) ?? 0; s.hasUsage = true }
         if kv[0] == "bytes_out" { s.sessionOut = Int64(kv[1]) ?? 0 }
+        if kv[0] == "since", let t = TimeInterval(kv[1]), t > 0 { s.since = Date(timeIntervalSince1970: t) }
     }
     return s
 }
@@ -383,7 +385,17 @@ struct MainWindow: View {
                         HStack(spacing: Space.s12) {
                             if status.connected && status.hasUsage {
                                 UsageCard(down: status.sessionIn, up: status.sessionOut) {
-                                    Text("This connection")
+                                    HStack {
+                                        Text("This connection")
+                                        Spacer()
+                                        if let since = status.since {
+                                            // Re-rendered by the 2-second status refresh.
+                                            let running = Duration.seconds(max(0, Date().timeIntervalSince(since)))
+                                                .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+                                            Label(running, systemImage: "clock")
+                                                .accessibilityLabel("Connected for \(running)")
+                                        }
+                                    }
                                 }
                             }
                             MonthUsageCard(months: status.months)
