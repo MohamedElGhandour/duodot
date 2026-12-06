@@ -15,6 +15,7 @@ struct Status {
     var address = ""
     var gateway = ""
     var device = ""
+    var connecting = false  // phone found or being switched to tethering, not online yet
     var hasUsage = false    // engine new enough to count bytes
     var sessionIn: Int64 = 0  // bytes during this connection
     var sessionOut: Int64 = 0
@@ -137,11 +138,12 @@ final class Model: ObservableObject {
     }
     private var timer: Timer?
     @Published var needsApproval = false
+    @Published var tethering = false  // adb is switching the phone to USB tethering right now
     private var lastTry = Date.distantPast
     private var waitingSince: Date?
     // Backup: show how to turn on tethering by hand when Wasl can't do it.
     var showGuide: Bool {
-        guard status.on, !status.connected else { return false }
+        guard status.on, !status.connected, status.device.isEmpty else { return false }  // phone found: no need
         if !autoTether || adbPath == nil || needsApproval { return true }
         return Date().timeIntervalSince(waitingSince ?? Date()) > 15 // auto-start didn't work
     }
@@ -155,6 +157,7 @@ final class Model: ObservableObject {
     func refresh() {
         let was = status.connected
         status = readStatus()
+        status.connecting = status.on && !status.connected && (!status.device.isEmpty || tethering)
         // Sound when the link changes (not on the first read at launch).
         if loaded, was != status.connected { NSSound(named: status.connected ? "Glass" : "Funk")?.play() }
         loaded = true
@@ -165,9 +168,11 @@ final class Model: ObservableObject {
         guard autoTether, adbPath != nil, status.on, !status.connected,
               Date().timeIntervalSince(lastTry) > 10 else { return }
         lastTry = Date()
+        tethering = true
+        status.connecting = true
         adbQueue.async {
             let approval = startTethering()
-            DispatchQueue.main.async { self.needsApproval = approval }
+            DispatchQueue.main.async { self.needsApproval = approval; self.tethering = false }
         }
     }
     func toggle() {
@@ -192,11 +197,12 @@ struct Panel: View {
     let quit: () -> Void
 
     private var title: String {
-        !status.on ? "Off" : status.connected ? "Connected" : "Waiting for phone"
+        !status.on ? "Off" : status.connected ? "Connected" : status.connecting ? "Connecting…" : "Waiting for phone"
     }
     private var detail: String {
         if !status.on { return "Turn on to use your phone's internet" }
         if status.connected { return status.address.isEmpty ? "Online through your phone" : status.address }
+        if status.connecting { return status.device.isEmpty ? "Turning on USB tethering" : "Getting online through your phone" }
         return "Turn on USB tethering on your phone"
     }
 
@@ -212,7 +218,7 @@ struct Panel: View {
             }
 
             VStack(spacing: Space.s12) {
-                StatusMark(connected: status.connected, compact: true)
+                StatusMark(connected: status.connected, connecting: status.connecting, compact: true)
                 Text(title).font(.text(TextSize.title, .semibold))
                 Text(detail).font(.text(TextSize.body)).foregroundStyle(Palette.textSecondary)
                 if !error.isEmpty {
@@ -261,11 +267,14 @@ struct MainWindow: View {
         ("Screen", "iphone", false),
     ]
     private var title: String {
-        !status.on ? "Off" : status.connected ? "Connected" : "Waiting for phone"
+        !status.on ? "Off" : status.connected ? "Connected" : status.connecting ? "Connecting…" : "Waiting for phone"
     }
     private var detail: String {
         if !status.on { return "Turn on to use your phone's internet on this Mac" }
         if status.connected { return "Your Mac is online through your phone" }
+        if status.connecting {
+            return status.device.isEmpty ? "Turning on USB tethering on your phone" : "Phone found, getting online through it"
+        }
         return "Plug in your phone with a cable"
     }
 
@@ -338,7 +347,7 @@ struct MainWindow: View {
             VStack(spacing: 0) {
                 Spacer()
                 VStack(spacing: Space.s16) {
-                    StatusMark(connected: status.connected, compact: false)
+                    StatusMark(connected: status.connected, connecting: status.connecting, compact: false)
                     Text(title).font(.text(TextSize.display, .bold)).padding(.top, Space.s8)
                     Text(detail).font(.text(TextSize.subhead)).foregroundStyle(Palette.textSecondary)
                     if showGuide {
@@ -546,18 +555,29 @@ struct DrawnSwitch: ToggleStyle {
 /// Antenna in a soft circle: grey with a slash until connected, then green.
 struct StatusMark: View {
     let connected: Bool
+    var connecting = false
     let compact: Bool
 
     var body: some View {
         ZStack {
-            Circle().fill(connected ? Palette.accentSoft : Palette.fill)
+            Circle().fill(connected || connecting ? Palette.accentSoft : Palette.fill)
                 .frame(width: compact ? Hero.circleCompact : Hero.circle,
                        height: compact ? Hero.circleCompact : Hero.circle)
-            Image(systemName: connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+            antenna
                 .font(.system(size: compact ? Hero.glyphCompact : Hero.glyph, weight: .medium))
-                .foregroundStyle(connected ? Palette.accent : Palette.idle)
+                .foregroundStyle(connected || connecting ? Palette.accent : Palette.idle)
         }
         .accessibilityHidden(true)  // the title under it says the state
+    }
+
+    /// Connecting: the waves fill in one after another (macOS 14+; a still antenna before that).
+    @ViewBuilder private var antenna: some View {
+        let image = Image(systemName: connected || connecting ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+        if #available(macOS 14, *) {
+            image.symbolEffect(.variableColor.iterative, options: .repeating, isActive: connecting)
+        } else {
+            image
+        }
     }
 }
 
