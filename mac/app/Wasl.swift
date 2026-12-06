@@ -321,8 +321,7 @@ struct MainWindow: View {
                         Text("Turn on USB tethering on the phone for me")
                             .font(.text(TextSize.body))
                     }
-                    .toggleStyle(.switch)
-                    .tint(Palette.accent)
+                    .toggleStyle(DrawnSwitch())
                     .disabled(adbPath == nil)
                     .padding(.top, Space.s8)
                     if needsApproval {
@@ -435,11 +434,7 @@ struct TetherGuide: View {
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     if isToggle {
-                        Capsule().fill(j == highlight ? Palette.accent : Palette.borderStrong)
-                            .frame(width: 26, height: 15)
-                            .overlay(alignment: j == highlight ? .trailing : .leading) {
-                                Circle().fill(Palette.background).frame(width: 11).padding(Space.s2)
-                            }
+                        SwitchShape(on: j == highlight, width: 26, height: 15)
                     }
                 }
                 .padding(.horizontal, Space.s12).padding(.vertical, Space.s8)
@@ -486,3 +481,37 @@ struct WaslApp: App {
     }
 }
 #endif
+
+/// A drawn on/off switch. The native one can't be drawn by ImageRenderer (screenshots show a 🚫 box).
+struct SwitchShape: View {
+    let on: Bool
+    var enabled = true
+    var width: CGFloat = 36
+    var height: CGFloat = 20
+
+    var body: some View {
+        Capsule().fill(on ? (enabled ? Palette.accent : Palette.idle) : Palette.borderStrong)
+            .frame(width: width, height: height)
+            .overlay(alignment: on ? .trailing : .leading) {
+                Circle().fill(Palette.background).padding(Space.s2)
+            }
+    }
+}
+
+struct DrawnSwitch: ToggleStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button { withAnimation(.snappy) { configuration.isOn.toggle() } } label: {
+            HStack(spacing: Space.s12) {
+                configuration.label.foregroundStyle(enabled ? Palette.text : Palette.textTertiary)
+                SwitchShape(on: configuration.isOn, enabled: enabled)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+    }
+}
