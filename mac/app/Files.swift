@@ -483,7 +483,7 @@ enum SmoothWheel {
         target = min(max(target - lines * Scroll.wheelStep, 0), maxY)
         NSAnimationContext.runAnimationGroup { c in
             c.duration = Motion.wheel
-            c.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            c.timingFunction = CAMediaTimingFunction(controlPoints: 0.1, 0.8, 0.3, 1)  // fast start, soft stop: follows the wheel without lag
             clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: target))
         }
     }
