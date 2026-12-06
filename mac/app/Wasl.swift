@@ -120,8 +120,8 @@ struct Panel: View {
             VStack(spacing: 12) {
                 ZStack {
                     Circle().fill(tint.opacity(0.12)).frame(width: 96, height: 96)
-                    Image(systemName: status.connected ? "cable.connector" : "cable.connector.slash")
-                        .font(.system(size: 40, weight: .medium))
+                    Image(systemName: status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+                        .font(.system(size: 42, weight: .medium))
                         .foregroundStyle(tint)
                 }
                 Text(title).font(.system(size: 24, weight: .semibold))
@@ -170,7 +170,7 @@ struct WaslApp: App {
         MenuBarExtra {
             Panel(status: model.status, error: model.error, toggle: model.toggle) { NSApplication.shared.terminate(nil) }
         } label: {
-            Image(systemName: model.status.connected ? "cable.connector" : "cable.connector.slash")
+            Image(systemName: model.status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
         }
         .menuBarExtraStyle(.window)
     }
