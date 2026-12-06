@@ -5,9 +5,12 @@
 //! both to the primary service, and hands them to a VPN when one outranks us,
 //! which is what keeps the VPN's traffic inside its tunnel.
 //!
-//! Note that a plain service also loses to Wi-Fi. `OverridePrimary` would win
-//! that, but it outranks VPNs too and scopes their default route away, so the
-//! tether only takes over when nothing else is up.
+//! Wasl: a plain service loses to Wi-Fi, because it is missing from the
+//! service order. The user wants the phone first whenever it is plugged in, so
+//! the IPv4 entity sets `OverridePrimary`, which IPMonitor turns into the same
+//! "First" rank as `PrimaryRank = First`. A VPN that also asserts First still
+//! wins the tie on its service-order position, which an unlisted service like
+//! this one never has.
 
 use std::net::Ipv4Addr;
 
@@ -15,6 +18,7 @@ use anyhow::{bail, Result};
 use core_foundation::array::CFArray;
 use core_foundation::base::{CFType, TCFType};
 use core_foundation::dictionary::CFDictionary;
+use core_foundation::number::CFNumber;
 use core_foundation::string::CFString;
 use log::{info, warn};
 use system_configuration::dynamic_store::{SCDynamicStore, SCDynamicStoreBuilder};
@@ -50,6 +54,7 @@ impl Dns {
             ("SubnetMasks", array_of(&["255.255.255.255".to_string()])),
             ("Router", CFString::new(&router.to_string()).as_CFType()),
             ("InterfaceName", CFString::new(interface).as_CFType()),
+            ("OverridePrimary", CFNumber::from(1).as_CFType()),
         ]);
         dns.set(&format!("State:/Network/Service/{SERVICE_ID}/IPv4"), ipv4)?;
 
