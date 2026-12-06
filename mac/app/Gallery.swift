@@ -80,6 +80,9 @@ func thumbnail(_ serial: String, _ f: PhoneFile, priority: Operation.QueuePriori
     } onCancel: { op.cancel() }
 }
 
+/// Files locked: drop every thumbnail held in memory.
+func forgetThumbnails() { thumbCache.removeAllObjects() }
+
 /// Already in memory: shown on the tile's first frame, no grey square, no fade.
 func memoryThumbnail(_ f: PhoneFile) -> NSImage? { thumbCache.object(forKey: thumbKey(f) as NSString) }
 
