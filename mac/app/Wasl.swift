@@ -212,7 +212,7 @@ struct Panel: View {
                 Text("Wasl").font(.text(TextSize.headline, .semibold))
                 Spacer()
                 Button("Quit", action: quit)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wasl)
                     .font(.text(TextSize.callout))
                     .foregroundStyle(Palette.textTertiary)
             }
@@ -238,7 +238,7 @@ struct Panel: View {
                     .background(status.on ? Palette.fill : Palette.text,
                                 in: RoundedRectangle(cornerRadius: Radius.lg))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wasl)
         }
         .padding(Space.s32)
         .frame(width: 380)
@@ -305,7 +305,7 @@ struct MainWindow: View {
                         .background(page == f.0 ? Palette.fill : Color.clear, in: RoundedRectangle(cornerRadius: Radius.lg))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.waslRow)
                     .disabled(!f.2)
                     .accessibilityAddTraits(page == f.0 ? .isSelected : [])
                 }
@@ -334,7 +334,7 @@ struct MainWindow: View {
                         .foregroundStyle(Palette.background)
                         .background(Palette.text, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wasl)
                 .keyboardShortcut(.defaultAction)
             }
             .padding(Space.s32)
@@ -353,7 +353,7 @@ struct MainWindow: View {
                     Text(detail).font(.text(TextSize.subhead)).foregroundStyle(Palette.textSecondary)
                     if showGuide {
                         Button("Show me how") { guideOpen = true }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wasl)
                             .font(.text(TextSize.body, .semibold))
                             .foregroundStyle(Palette.accent)
                     }
@@ -369,7 +369,7 @@ struct MainWindow: View {
                             .foregroundStyle(status.on ? Palette.text : Palette.background)
                             .background(status.on ? Palette.fill : Palette.text, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wasl)
                     .padding(.top, Space.s12)
 
                     Toggle(isOn: $autoTether) {
@@ -546,7 +546,7 @@ struct DrawnSwitch: ToggleStyle {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wasl)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(configuration.isOn ? "On" : "Off")
@@ -741,7 +741,7 @@ struct MonthPanel: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wasl)
                 .disabled(o > 0)
                 .accessibilityLabel("\(date(o).formatted(.dateTime.month(.wide).year())), \(bytes(total(o)))")
                 .accessibilityAddTraits(o == offset ? .isSelected : [])
@@ -756,7 +756,7 @@ struct MonthPanel: View {
                 .frame(width: IconSize.xl, height: IconSize.xl)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wasl)
         .disabled(!enabled)
         .accessibilityLabel(name)
     }

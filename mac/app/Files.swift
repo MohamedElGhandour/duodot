@@ -236,7 +236,7 @@ struct FilesPage: View {
                     .padding(.horizontal, Space.s20).frame(height: Control.md)
                     .foregroundStyle(Palette.background).background(Palette.text, in: Capsule())
             }
-            .buttonStyle(.plain).keyboardShortcut(.defaultAction).padding(.top, Space.s8)
+            .buttonStyle(.wasl).keyboardShortcut(.defaultAction).padding(.top, Space.s8)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -287,7 +287,7 @@ struct FilesPage: View {
                         .padding(.horizontal, Space.s16).frame(height: Control.md)
                         .foregroundStyle(Palette.background).background(Palette.text, in: Capsule())
                 }
-                .buttonStyle(.plain).disabled(model.serial == nil)
+                .buttonStyle(.wasl).disabled(model.serial == nil)
             }
         }
         .padding(.horizontal, Space.s24).padding(.top, Space.s48).padding(.bottom, Space.s16)
@@ -307,7 +307,7 @@ struct FilesPage: View {
                         .background(model.showPhotos == photos ? Palette.background : Color.clear, in: Capsule())
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wasl)
                 .accessibilityAddTraits(model.showPhotos == photos ? .isSelected : [])
             }
         }
@@ -321,7 +321,7 @@ struct FilesPage: View {
                 Image(systemName: "chevron.left").font(.system(size: IconSize.md, weight: .semibold))
                     .frame(width: Control.md, height: Control.md)
             }
-            .buttonStyle(.plain).disabled(model.path.isEmpty)
+            .buttonStyle(.wasl).disabled(model.path.isEmpty)
             .foregroundStyle(model.path.isEmpty ? Palette.idle : Palette.text)
             .accessibilityLabel("Back")
 
@@ -329,7 +329,7 @@ struct FilesPage: View {
             ForEach(Array((["Phone"] + model.path).enumerated()), id: \.offset) { i, part in
                 if i > 0 { Image(systemName: "chevron.right").font(.system(size: IconSize.sm)).foregroundStyle(Palette.textTertiary) }
                 Button(part) { model.go(to: i) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wasl)
                     .font(.text(i == model.path.count ? TextSize.title : TextSize.subhead, i == model.path.count ? .bold : .regular))
                     .foregroundStyle(i == model.path.count ? Palette.text : Palette.textSecondary)
                     .lineLimit(1)
@@ -425,7 +425,7 @@ struct FilesPage: View {
                         .background(asGrid == grid ? Palette.background : Color.clear, in: Capsule())
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wasl)
                 .accessibilityLabel(grid ? "Grid" : "List")
                 .accessibilityAddTraits(asGrid == grid ? .isSelected : [])
                 .help(grid ? "Show as grid" : "Show as list")
@@ -467,7 +467,7 @@ struct FilesPage: View {
             Image(systemName: symbol).font(.system(size: Hero.stateGlyph)).foregroundStyle(Palette.idle)
             Text(title).font(.text(TextSize.title, .semibold))
             Text(detail).font(.text(TextSize.body)).foregroundStyle(Palette.textSecondary)
-            Button("Try again") { model.reload() }.buttonStyle(.plain)
+            Button("Try again") { model.reload() }.buttonStyle(.wasl)
                 .font(.text(TextSize.body, .semibold)).foregroundStyle(Palette.accent).padding(.top, Space.s8)
             Spacer()
         }
@@ -562,6 +562,7 @@ struct ItemActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(HoverFill())
             .contentShape(Rectangle())
             .onTapGesture { if isDoubleClick(f.id) { open(f) } else { selection = f.id } }
             .onDrag { phoneDrag(f, model) }
