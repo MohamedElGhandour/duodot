@@ -322,6 +322,7 @@ struct MainWindow: View {
         .environment(\.colorScheme, .light)
         // Opens by itself when the guide becomes needed (once per wait); "Show me how" reopens it.
         .onChange(of: showGuide) { _, needed in guideOpen = needed }
+        .onChange(of: page) { _, now in if now != "Files" { files.lock() } }  // leaving Files locks it
         .onAppear { guideOpen = showGuide }
         .sheet(isPresented: $guideOpen) {
             VStack(spacing: Space.s24) {

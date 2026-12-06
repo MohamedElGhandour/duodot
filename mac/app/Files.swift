@@ -3,6 +3,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import QuickLook
+import LocalAuthentication
 
 let phoneRoot = "/storage/emulated/0"
 
@@ -89,10 +90,47 @@ final class FilesModel: ObservableObject {
     @Published var preview: URL?  // shown with Quick Look inside the app
     private let queue = DispatchQueue(label: "wasl.files", attributes: .concurrent)
 
+    /// Files starts locked and locks again when you leave the page, Wasl goes to the background or the
+    /// window closes. While locked nothing of the phone is kept in view: names, thumbnails, the viewer.
+    @Published var locked = true  // change it with lock() / unlock()
+    private var unlocking = false  // the Touch ID sheet briefly takes focus; don't lock because of it
+
+    init() {
+        for name in [NSApplication.didResignActiveNotification, NSWindow.willCloseNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                if note.object is NSPanel { return }  // Quick Look, the file picker: not leaving Files
+                if self?.unlocking == false { self?.lock() }
+            }
+        }
+    }
+
+    func lock() {
+        guard !locked else { return }
+        locked = true
+        items = []; photos = []; preview = nil
+        forgetThumbnails()
+        transfers.removeAll { $0.done || $0.error != nil }  // copies in progress keep going, their names hidden
+    }
+
+    /// Touch ID, or the Mac's password, before anything of the phone is shown.
+    func unlock() {
+        guard locked, !unlocking else { return }
+        unlocking = true
+        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "open your phone’s files") { ok, _ in
+            DispatchQueue.main.async {
+                self.unlocking = false
+                guard ok else { return }
+                self.locked = false
+                self.reload()
+            }
+        }
+    }
+
     var dir: String { ([phoneRoot] + path).joined(separator: "/") }
     var serial: String? { if case .ready(let s) = state { return s } else { return nil } }
 
     func reload() {
+        guard !locked else { return }
         loading = true
         let dir = dir, showPhotos = showPhotos
         queue.async {
@@ -101,6 +139,7 @@ final class FilesModel: ObservableObject {
             if case .ready(let s) = state { items = showPhotos ? listPhotos(s) : listPhone(s, dir) }
             DispatchQueue.main.async {
                 self.state = state
+                guard !self.locked else { self.loading = false; return }  // locked while listing: drop it
                 if showPhotos { self.photos = items ?? [] }
                 else if dir == self.dir { self.items = items ?? [] }
                 self.loading = false
@@ -180,6 +219,31 @@ struct FilesPage: View {
     @AppStorage("folderGrid") private var asGrid = false  // Folders as list rows or a grid of tiles
 
     var body: some View {
+        if model.locked { lockedView } else { content }
+    }
+
+    /// Nothing of the phone, just a lock and a way in.
+    private var lockedView: some View {
+        VStack(spacing: Space.s12) {
+            Spacer()
+            Image(systemName: "lock.fill").font(.system(size: Hero.stateGlyph)).foregroundStyle(Palette.idle)
+                .accessibilityHidden(true)
+            Text("Files are locked").font(.text(TextSize.title, .semibold))
+            Text("Use Touch ID or your Mac’s password to see your phone’s files")
+                .font(.text(TextSize.body)).foregroundStyle(Palette.textSecondary)
+            Button(action: model.unlock) {
+                Label("Open", systemImage: "touchid").font(.text(TextSize.body, .semibold))
+                    .padding(.horizontal, Space.s20).frame(height: Control.md)
+                    .foregroundStyle(Palette.background).background(Palette.text, in: Capsule())
+            }
+            .buttonStyle(.plain).keyboardShortcut(.defaultAction).padding(.top, Space.s8)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.background)
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Palette.border).frame(height: 1)
@@ -201,7 +265,7 @@ struct FilesPage: View {
             model.reload()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
-                if model.serial == nil { model.reload() }
+                if model.serial == nil && !model.locked { model.reload() }
             }
         }
     }
