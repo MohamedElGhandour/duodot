@@ -66,6 +66,7 @@ private func thumbKey(_ f: PhoneFile) -> String {
 func thumbnail(_ serial: String, _ f: PhoneFile, priority: Operation.QueuePriority = .normal) async -> NSImage? {
     let key = thumbKey(f)
     if let hit = thumbCache.object(forKey: key as NSString) { return hit }
+    if let disk = await savedThumbnail(f) { return disk }
     let op = BlockOperation(), box = Box()
     op.queuePriority = priority
     op.addExecutionBlock { [unowned op] in
@@ -79,12 +80,27 @@ func thumbnail(_ serial: String, _ f: PhoneFile, priority: Operation.QueuePriori
     } onCancel: { op.cancel() }
 }
 
+/// Already in memory: shown on the tile's first frame, no grey square, no fade.
+func memoryThumbnail(_ f: PhoneFile) -> NSImage? { thumbCache.object(forKey: thumbKey(f) as NSString) }
+
+/// Saved on the Mac: read and decoded off the main thread, never queued behind phone fetches.
+func savedThumbnail(_ f: PhoneFile) async -> NSImage? {
+    let key = thumbKey(f)
+    return await withCheckedContinuation { done in
+        DispatchQueue.global(qos: .userInitiated).async {
+            let url = thumbDir.appendingPathComponent(key + ".jpg")
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+            else { return done.resume(returning: nil) }
+            let image = NSImage(cgImage: cg, size: .zero)
+            thumbCache.setObject(image, forKey: key as NSString)
+            done.resume(returning: image)
+        }
+    }
+}
+
 private func loadThumb(_ serial: String, _ path: String, _ key: String) -> NSImage? {
     let file = thumbDir.appendingPathComponent(key + ".jpg")
-    if let disk = NSImage(contentsOf: file) {
-        thumbCache.setObject(disk, forKey: key as NSString)
-        return disk
-    }
     if isVideo(path) {  // Android already keeps a small frame of every video; ask for that
         guard let id = videoID(serial, path),
               let cg = downsample(adbData(["-s", serial, "exec-out", "content read --uri content://media/external/video/media/\(id)/thumbnail"]))
@@ -232,6 +248,12 @@ struct Thumb: View {
     let file: PhoneFile
     @State private var image: NSImage?
 
+    init(serial: String, file: PhoneFile) {
+        self.serial = serial
+        self.file = file
+        _image = State(initialValue: memoryThumbnail(file))  // seen before: drawn at once
+    }
+
     var body: some View {
         Palette.fill
             .aspectRatio(1, contentMode: .fit)
@@ -246,8 +268,10 @@ struct Thumb: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.md))
             .task(id: file.id) {  // cancelled when the cell scrolls away
-                guard let thumb = await thumbnail(serial, file) else { return }
-                withAnimation(.easeOut(duration: Motion.fade)) { image = thumb }
+                guard image == nil else { return }
+                if let saved = await savedThumbnail(file) { image = saved; return }  // from the Mac: no fade
+                guard let fetched = await thumbnail(serial, file) else { return }
+                withAnimation(.easeOut(duration: Motion.fade)) { image = fetched }  // new from the phone: fade in
             }
     }
 }
