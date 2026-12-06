@@ -85,15 +85,43 @@ private func loadThumb(_ serial: String, _ path: String, _ key: String) -> NSIma
         thumbCache.setObject(disk, forKey: key as NSString)
         return disk
     }
+    if isVideo(path) {  // Android already keeps a small frame of every video; ask for that
+        guard let id = videoID(serial, path),
+              let cg = downsample(adbData(["-s", serial, "exec-out", "content read --uri content://media/external/video/media/\(id)/thumbnail"]))
+        else { return nil }
+        return keep(cg, key, file)
+    }
     let quoted = shellQuote(path), headSize = 131072
     let head = adbData(["-s", serial, "exec-out", "head -c \(headSize) \(quoted)"])
     let whole = head.count < headSize
     guard let cg = (whole ? nil : embeddedPreview(head))
             ?? downsample(whole ? head : adbData(["-s", serial, "exec-out", "cat \(quoted)"])) else { return nil }
+    return keep(cg, key, file)
+}
+
+private func keep(_ cg: CGImage, _ key: String, _ file: URL) -> NSImage {
     let image = NSImage(cgImage: cg, size: .zero)
     thumbCache.setObject(image, forKey: key as NSString)
     try? NSBitmapImageRep(cgImage: cg).representation(using: .jpeg, properties: [.compressionFactor: 0.8])?.write(to: file)
     return image
+}
+
+/// The phone's media id for each video path, fetched once (one ~1 s query) and reused.
+/// ponytail: videos added after the first lookup get no frame until Wasl restarts
+private var videoIDs: [String: String]?
+private let videoIDsLock = NSLock()
+private func videoID(_ serial: String, _ path: String) -> String? {
+    videoIDsLock.lock(); defer { videoIDsLock.unlock() }
+    if videoIDs == nil {
+        let (_, out) = adbOK(["-s", serial, "shell", "content query --uri content://media/external/video/media --projection _id:_data"])
+        var ids: [String: String] = [:]
+        for line in out.split(separator: "\n") {  // Row: 0 _id=123, _data=/storage/emulated/0/DCIM/Camera/x.mp4
+            guard let i = line.range(of: "_id="), let d = line.range(of: ", _data=") else { continue }
+            ids[String(line[d.upperBound...])] = String(line[i.upperBound..<d.lowerBound])
+        }
+        videoIDs = ids
+    }
+    return videoIDs?[path]
 }
 
 /// A 360 px thumbnail of a whole image file (screenshots, PNGs, saved pictures).
@@ -107,7 +135,6 @@ private func downsample(_ data: Data) -> CGImage? {
 /// Warms the next rows past the bottom edge. Only the newest few stay queued, so a fast scroll drops stale ones.
 @MainActor private var prefetches: [Task<Void, Never>] = []
 @MainActor func prefetchThumb(_ serial: String, _ f: PhoneFile) {
-    guard !isVideo(f.name) else { return }
     prefetches.append(Task { _ = await thumbnail(serial, f, priority: .low) })
     if prefetches.count > 12 { prefetches.removeFirst().cancel() }
 }
@@ -212,7 +239,6 @@ struct Thumb: View {
                 if let image { Image(nsImage: image).resizable().scaledToFill().transition(.opacity) }
             }
             .overlay {
-                // ponytail: videos get a play mark, no frame; their index sits at the file's end, so a frame means pulling the whole video
                 if isVideo(file.name) {
                     Image(systemName: "play.circle.fill").font(.system(size: Hero.stateGlyph))
                         .foregroundStyle(Palette.background, Palette.scrim)
@@ -220,7 +246,7 @@ struct Thumb: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.md))
             .task(id: file.id) {  // cancelled when the cell scrolls away
-                guard !isVideo(file.name), let thumb = await thumbnail(serial, file) else { return }
+                guard let thumb = await thumbnail(serial, file) else { return }
                 withAnimation(.easeOut(duration: Motion.fade)) { image = thumb }
             }
     }
