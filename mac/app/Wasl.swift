@@ -172,9 +172,6 @@ struct Panel: View {
         if status.connected { return status.address.isEmpty ? "Online through your phone" : status.address }
         return "Turn on USB tethering on your phone"
     }
-    private var tint: Color {
-        status.connected ? Palette.accent : Palette.idle
-    }
 
     var body: some View {
         VStack(spacing: Space.s24) {
@@ -188,12 +185,7 @@ struct Panel: View {
             }
 
             VStack(spacing: Space.s12) {
-                ZStack {
-                    Circle().fill((status.connected ? Palette.accentSoft : Palette.fill)).frame(width: Hero.circleCompact, height: Hero.circleCompact)
-                    Image(systemName: status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
-                        .font(.system(size: Hero.glyphCompact, weight: .medium))
-                        .foregroundStyle(tint)
-                }
+                LinkMark(status: status, dot: Hero.linkDotCompact).padding(.vertical, Space.s12)
                 Text(title).font(.text(TextSize.title, .semibold))
                 Text(detail).font(.text(TextSize.body)).foregroundStyle(Palette.textSecondary)
                 if !error.isEmpty {
@@ -239,9 +231,6 @@ struct MainWindow: View {
         ("Camera", "camera", false),
         ("Screen", "iphone", false),
     ]
-    private var tint: Color {
-        status.connected ? Palette.accent : Palette.idle
-    }
     private var title: String {
         !status.on ? "Off" : status.connected ? "Connected" : "Waiting for phone"
     }
@@ -287,13 +276,7 @@ struct MainWindow: View {
             VStack(spacing: 0) {
                 Spacer()
                 VStack(spacing: Space.s16) {
-                    ZStack {
-                        Circle().fill(status.connected ? Palette.accentSoft : Palette.fill)
-                            .frame(width: Hero.circle, height: Hero.circle)
-                        Image(systemName: status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
-                            .font(.system(size: Hero.glyph, weight: .medium))
-                            .foregroundStyle(tint)
-                    }
+                    LinkMark(status: status, dot: Hero.linkDot).padding(.vertical, Space.s32)
                     Text(title).font(.text(TextSize.display, .bold)).padding(.top, Space.s8)
                     Text(detail).font(.text(TextSize.subhead)).foregroundStyle(Palette.textSecondary)
                     if showGuide {
@@ -515,5 +498,36 @@ struct DrawnSwitch: ToggleStyle {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(configuration.isOn ? "On" : "Off")
+    }
+}
+
+/// The Night link mark from the app icon (phone dot, link, Mac dot), showing the state:
+/// Off is all grey, Waiting has a dotted gap, Connected glows green.
+struct LinkMark: View {
+    let status: Status
+    let dot: CGFloat
+
+    var body: some View {
+        let off = !status.on, on = status.connected
+        HStack(spacing: 0) {
+            Circle().fill(off ? Palette.idle : Palette.text).frame(width: dot, height: dot)
+            if status.on && !on {
+                HStack(spacing: dot * 0.22) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        Circle().fill(Palette.idle).frame(width: dot * 0.22, height: dot * 0.22)
+                    }
+                }
+                .frame(width: dot * 1.45)
+            } else {
+                Capsule().fill(on ? Palette.accent : Palette.border)
+                    .frame(width: dot * 1.45, height: dot * 0.3)
+                    .shadow(color: on ? Palette.accentGlow : .clear, radius: dot * 0.16)
+            }
+            Circle().fill(on ? Palette.accent : Palette.border).frame(width: dot, height: dot)
+                .shadow(color: on ? Palette.accentGlow : .clear, radius: dot * 0.22)
+        }
+        .animation(.easeInOut, value: status.on)
+        .animation(.easeInOut, value: on)
+        .accessibilityHidden(true)  // the title under it says the state
     }
 }
