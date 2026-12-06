@@ -1,4 +1,4 @@
-// Wasl menu bar app: one status line, one on/off button.
+// Wasl Mac app: a main window (sidebar + status) and a menu bar panel.
 // The engine (wasl, Rust) runs as a root LaunchDaemon; this app only reads its
 // status socket and installs/removes the daemon through the macOS admin prompt.
 import SwiftUI
@@ -11,6 +11,8 @@ struct Status {
     var on = false          // daemon installed
     var connected = false
     var address = ""
+    var gateway = ""
+    var device = ""
 }
 
 // Reads one status line: "state=connected\taddress=…\t…".
@@ -38,6 +40,8 @@ func readStatus() -> Status {
         guard kv.count == 2 else { continue }
         if kv[0] == "state" { s.connected = kv[1] == "connected" }
         if kv[0] == "address" && kv[1] != "-" { s.address = kv[1] }
+        if kv[0] == "gateway" && kv[1] != "-" { s.gateway = kv[1] }
+        if kv[0] == "device" && kv[1] != "-" { s.device = kv[1] }
     }
     return s
 }
@@ -153,6 +157,123 @@ struct Panel: View {
     }
 }
 
+// The main window: a light sidebar with the features, and the Internet page.
+struct MainWindow: View {
+    let status: Status
+    var error = ""
+    let toggle: () -> Void
+
+    private let features: [(String, String, Bool)] = [
+        ("Internet", "antenna.radiowaves.left.and.right", true),
+        ("Files", "folder", false),
+        ("Camera", "camera", false),
+        ("Screen", "iphone", false),
+    ]
+    private var tint: Color {
+        status.connected ? Color(red: 0.13, green: 0.70, blue: 0.40) : Color(white: 0.75)
+    }
+    private var title: String {
+        !status.on ? "Off" : status.connected ? "Connected" : "Waiting for phone"
+    }
+    private var detail: String {
+        if !status.on { return "Turn on to use your phone's internet on this Mac" }
+        if status.connected { return "Your Mac is online through your phone" }
+        return "Plug in your phone and turn on USB tethering"
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            // Sidebar
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Wasl").font(.system(size: 24, weight: .bold))
+                    Text("وصل").font(.system(size: 15)).foregroundStyle(Color(white: 0.6))
+                }
+                .padding(.horizontal, 12).padding(.top, 44).padding(.bottom, 24)
+
+                ForEach(features, id: \.0) { f in
+                    HStack(spacing: 12) {
+                        Image(systemName: f.1).font(.system(size: 15)).frame(width: 22)
+                        Text(f.0).font(.system(size: 15, weight: f.2 ? .semibold : .regular))
+                        Spacer()
+                        if !f.2 {
+                            Text("Soon").font(.system(size: 11, weight: .medium))
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(Color(white: 0.94), in: Capsule())
+                        }
+                    }
+                    .foregroundStyle(f.2 ? Color.black : Color(white: 0.6))
+                    .padding(.horizontal, 12).frame(height: 40)
+                    .background(f.2 ? Color(white: 0.95) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                }
+                Spacer()
+            }
+            .padding(16)
+            .frame(width: 250)
+            .background(Color.white)
+            .overlay(alignment: .trailing) { Rectangle().fill(Color(white: 0.92)).frame(width: 1) }
+
+            // Internet page
+            VStack(spacing: 0) {
+                Spacer()
+                VStack(spacing: 16) {
+                    ZStack {
+                        Circle().fill(tint.opacity(0.12)).frame(width: 160, height: 160)
+                        Image(systemName: status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+                            .font(.system(size: 64, weight: .medium))
+                            .foregroundStyle(tint)
+                    }
+                    Text(title).font(.system(size: 36, weight: .bold)).padding(.top, 8)
+                    Text(detail).font(.system(size: 16)).foregroundStyle(Color(white: 0.5))
+                    if !error.isEmpty {
+                        Text(error).font(.system(size: 13))
+                            .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
+                            .multilineTextAlignment(.center).lineLimit(4).frame(maxWidth: 460)
+                    }
+                    Button(action: toggle) {
+                        Text(status.on ? "Turn off" : "Turn on")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(width: 240, height: 50)
+                            .foregroundStyle(status.on ? Color.black : Color.white)
+                            .background(status.on ? Color(white: 0.94) : Color.black, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 12)
+                }
+                Spacer()
+                if status.connected {
+                    HStack(spacing: 0) {
+                        info("Phone", phoneName)
+                        info("IP address", status.address.isEmpty ? "—" : status.address)
+                        info("Gateway", status.gateway.isEmpty ? "—" : status.gateway)
+                    }
+                    .padding(.vertical, 20)
+                    .background(Color(white: 0.975), in: RoundedRectangle(cornerRadius: 16))
+                    .padding(32)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white)
+        }
+        .foregroundStyle(Color.black)
+        .environment(\.colorScheme, .light)
+    }
+
+    // "SAMSUNG SAMSUNG_Android (04e8:6864)" -> "Samsung phone"
+    private var phoneName: String {
+        guard let maker = status.device.split(separator: " ").first else { return "Connected" }
+        return maker.prefix(1).uppercased() + maker.dropFirst().lowercased() + " phone"
+    }
+
+    private func info(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 6) {
+            Text(label).font(.system(size: 12)).foregroundStyle(Color(white: 0.55))
+            Text(value).font(.system(size: 15, weight: .medium)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
 #if !PREVIEW
 @main
 struct WaslApp: App {
@@ -161,13 +282,12 @@ struct WaslApp: App {
     var body: some Scene {
         // Opening the app shows the panel as a small window; the menu bar icon stays too.
         Window("Wasl", id: "main") {
-            Panel(status: model.status, error: model.error, toggle: model.toggle) { NSApplication.shared.terminate(nil) }
-                // Bigger window, same-size content, centered; the user can resize it.
-                .frame(minWidth: 640, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
-                .background(Color.white)
+            MainWindow(status: model.status, error: model.error, toggle: model.toggle)
+                .frame(minWidth: 900, minHeight: 600)
                 .onAppear { NSApp.activate(ignoringOtherApps: true) }
         }
         .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1100, height: 720)
         .windowResizability(.contentMinSize)
 
         MenuBarExtra {
