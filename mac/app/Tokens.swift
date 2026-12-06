@@ -81,4 +81,5 @@ enum Hero {
     static let linkDot: CGFloat = 44
     static let linkDotCompact: CGFloat = 28
     static let phoneCorner: CGFloat = 20
+    static let stateGlyph: CGFloat = 40  // Files page: no phone / not approved
 }

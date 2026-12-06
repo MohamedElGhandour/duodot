@@ -230,10 +230,12 @@ struct MainWindow: View {
     var showGuide = false
     let toggle: () -> Void
     @State private var guideOpen = false
+    @AppStorage("page") private var page = "Internet"  // reopens where you left off
+    @StateObject private var files = FilesModel()
 
     private let features: [(String, String, Bool)] = [
         ("Internet", "antenna.radiowaves.left.and.right", true),
-        ("Files", "folder", false),
+        ("Files", "folder", true),
         ("Camera", "camera", false),
         ("Screen", "iphone", false),
     ]
@@ -257,19 +259,25 @@ struct MainWindow: View {
                 .padding(.horizontal, Space.s12).padding(.top, Space.s48).padding(.bottom, Space.s24)
 
                 ForEach(features, id: \.0) { f in
-                    HStack(spacing: Space.s12) {
-                        Image(systemName: f.1).font(.system(size: IconSize.md)).frame(width: IconSize.xl)
-                        Text(f.0).font(.text(TextSize.body, f.2 ? .semibold : .regular))
-                        Spacer()
-                        if !f.2 {
-                            Text("Soon").font(.text(TextSize.caption, .medium))
-                                .padding(.horizontal, Space.s8).padding(.vertical, Space.s2)
-                                .background(Palette.fill, in: Capsule())
+                    Button { page = f.0 } label: {
+                        HStack(spacing: Space.s12) {
+                            Image(systemName: f.1).font(.system(size: IconSize.md)).frame(width: IconSize.xl)
+                            Text(f.0).font(.text(TextSize.body, page == f.0 ? .semibold : .regular))
+                            Spacer()
+                            if !f.2 {
+                                Text("Soon").font(.text(TextSize.caption, .medium))
+                                    .padding(.horizontal, Space.s8).padding(.vertical, Space.s2)
+                                    .background(Palette.fill, in: Capsule())
+                            }
                         }
+                        .foregroundStyle(f.2 ? Palette.text : Palette.textTertiary)
+                        .padding(.horizontal, Space.s12).frame(height: Control.lg)
+                        .background(page == f.0 ? Palette.fill : Color.clear, in: RoundedRectangle(cornerRadius: Radius.lg))
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(f.2 ? Palette.text : Palette.textTertiary)
-                    .padding(.horizontal, Space.s12).frame(height: Control.lg)
-                    .background(f.2 ? Palette.fill : Color.clear, in: RoundedRectangle(cornerRadius: Radius.lg))
+                    .buttonStyle(.plain)
+                    .disabled(!f.2)
+                    .accessibilityAddTraits(page == f.0 ? .isSelected : [])
                 }
                 Spacer()
             }
@@ -278,7 +286,34 @@ struct MainWindow: View {
             .background(Palette.background)
             .overlay(alignment: .trailing) { Rectangle().fill(Palette.border).frame(width: 1) }
 
-            // Internet page
+            if page == "Files" { FilesPage(model: files) } else { internet }
+        }
+        .foregroundStyle(Palette.text)
+        .environment(\.colorScheme, .light)
+        // Opens by itself when the guide becomes needed (once per wait); "Show me how" reopens it.
+        .onChange(of: showGuide) { _, needed in guideOpen = needed }
+        .onAppear { guideOpen = showGuide }
+        .sheet(isPresented: $guideOpen) {
+            VStack(spacing: Space.s24) {
+                TetherGuide()
+                Button { guideOpen = false } label: {
+                    Text("Done")
+                        .font(.text(TextSize.body, .semibold))
+                        .frame(width: 160, height: Control.lg)
+                        .foregroundStyle(Palette.background)
+                        .background(Palette.text, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(Space.s32)
+            .background(Palette.background)
+            .foregroundStyle(Palette.text)
+            .environment(\.colorScheme, .light)
+        }
+    }
+
+    private var internet: some View {
             VStack(spacing: 0) {
                 Spacer()
                 VStack(spacing: Space.s16) {
@@ -337,30 +372,6 @@ struct MainWindow: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
-        }
-        .foregroundStyle(Palette.text)
-        .environment(\.colorScheme, .light)
-        // Opens by itself when the guide becomes needed (once per wait); "Show me how" reopens it.
-        .onChange(of: showGuide) { _, needed in guideOpen = needed }
-        .onAppear { guideOpen = showGuide }
-        .sheet(isPresented: $guideOpen) {
-            VStack(spacing: Space.s24) {
-                TetherGuide()
-                Button { guideOpen = false } label: {
-                    Text("Done")
-                        .font(.text(TextSize.body, .semibold))
-                        .frame(width: 160, height: Control.lg)
-                        .foregroundStyle(Palette.background)
-                        .background(Palette.text, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.defaultAction)
-            }
-            .padding(Space.s32)
-            .background(Palette.background)
-            .foregroundStyle(Palette.text)
-            .environment(\.colorScheme, .light)
-        }
     }
 
     // "SAMSUNG SAMSUNG_Android (04e8:6864)" -> "Samsung phone"

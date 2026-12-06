@@ -1,0 +1,359 @@
+// Files page: browse the phone's storage and move files both ways over adb.
+// adb rides alongside USB tethering (MTP can't), so this never touches the phone's USB mode.
+import SwiftUI
+import UniformTypeIdentifiers
+
+let phoneRoot = "/storage/emulated/0"
+
+struct PhoneFile: Identifiable, Hashable {
+    let name: String
+    let isDir: Bool
+    let size: Int64
+    let modified: Date
+    var id: String { name }
+}
+
+func shellQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+
+/// Runs adb and returns whether it exited 0, plus its output. `adb()` hides failures, transfers need them.
+func adbOK(_ args: [String]) -> (Bool, String) {
+    guard let adbPath else { return (false, "Needs adb (Android Studio or Homebrew)") }
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: adbPath)
+    p.arguments = args
+    let out = Pipe()
+    p.standardOutput = out
+    p.standardError = out
+    do { try p.run() } catch { return (false, error.localizedDescription) }
+    let data = out.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return (p.terminationStatus == 0, String(decoding: data, as: UTF8.self))
+}
+
+enum PhoneState { case ready(String), none, unauthorized, noADB }
+
+func phoneState() -> PhoneState {
+    guard adbPath != nil else { return .noADB }
+    var unauthorized = false
+    for line in adb(["devices"]).split(separator: "\n").dropFirst() {
+        let cols = line.split(separator: "\t")
+        guard cols.count == 2 else { continue }
+        if cols[1] == "device" { return .ready(String(cols[0])) }
+        if cols[1] == "unauthorized" { unauthorized = true }
+    }
+    return unauthorized ? .unauthorized : .none
+}
+
+/// One line per entry: mode (drwx…), size, mtime, name. Hidden files are left out, like Finder.
+func listPhone(_ serial: String, _ dir: String) -> [PhoneFile]? {
+    let (ok, out) = adbOK(["-s", serial, "shell",
+                           "find \(shellQuote(dir))/ -mindepth 1 -maxdepth 1 ! -name '.*' -printf '%M\\t%s\\t%T@\\t%f\\n'"])
+    guard ok else { return nil }
+    return out.split(separator: "\n").compactMap { line in
+        let c = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false)
+        guard c.count == 4 else { return nil }
+        return PhoneFile(name: String(c[3]), isDir: c[0].hasPrefix("d"), size: Int64(c[1]) ?? 0,
+                         modified: Date(timeIntervalSince1970: Double(c[2]) ?? 0))
+    }
+    .sorted { $0.isDir != $1.isDir ? $0.isDir : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+}
+
+struct Transfer: Identifiable {
+    let id = UUID()
+    let name: String
+    let toPhone: Bool
+    var fraction = 0.0
+    var error: String?
+    var done = false
+}
+
+final class FilesModel: ObservableObject {
+    @Published var state = PhoneState.none
+    @Published var path: [String] = []        // folders below phoneRoot
+    @Published var items: [PhoneFile] = []
+    @Published var loading = false
+    @Published var transfers: [Transfer] = []
+    private let queue = DispatchQueue(label: "wasl.files", attributes: .concurrent)
+
+    var dir: String { ([phoneRoot] + path).joined(separator: "/") }
+    var serial: String? { if case .ready(let s) = state { return s } else { return nil } }
+
+    func reload() {
+        loading = true
+        let dir = dir
+        queue.async {
+            let state = phoneState()
+            var items: [PhoneFile]?
+            if case .ready(let s) = state { items = listPhone(s, dir) }
+            DispatchQueue.main.async {
+                self.state = state
+                if dir == self.dir { self.items = items ?? [] }
+                self.loading = false
+            }
+        }
+    }
+
+    func open(_ folder: String) { path.append(folder); items = []; reload() }
+    func go(to depth: Int) { path = Array(path.prefix(depth)); items = []; reload() }
+
+    /// Copies a phone file or folder into `dest` (a Mac folder). Calls back on the main thread.
+    func pull(_ file: PhoneFile, to dest: URL, done: ((URL?) -> Void)? = nil) {
+        guard let serial else { return }
+        let target = dest.appendingPathComponent(file.name)
+        run(name: file.name, toPhone: false, args: ["-s", serial, "pull", dir + "/" + file.name, dest.path],
+            total: file.size, sizeNow: { (try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int64) ?? nil }) { ok in
+            done?(ok ? target : nil)
+        }
+    }
+
+    /// Copies a Mac file or folder into the open phone folder.
+    func push(_ url: URL) {
+        guard let serial else { return }
+        let remote = dir + "/" + url.lastPathComponent
+        let total = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        run(name: url.lastPathComponent, toPhone: true, args: ["-s", serial, "push", url.path, dir + "/"], total: total, sizeNow: {
+            Int64(adb(["-s", serial, "shell", "stat -c %s \(shellQuote(remote)) 2>/dev/null"])
+                .trimmingCharacters(in: .whitespacesAndNewlines))
+        }) { ok in if ok { self.reload() } }
+    }
+
+    // ponytail: progress = size of the growing copy, polled every half second; folders show only done/not done.
+    private func run(name: String, toPhone: Bool, args: [String], total: Int64,
+                     sizeNow: @escaping () -> Int64?, done: @escaping (Bool) -> Void) {
+        let t = Transfer(name: name, toPhone: toPhone)
+        transfers.append(t)
+        var finished = false
+        queue.async {
+            while total > 0, !finished {
+                if let n = sizeNow() { self.update(t.id) { $0.fraction = min(1, Double(n) / Double(total)) } }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        queue.async {
+            let (ok, out) = adbOK(args)
+            finished = true
+            self.update(t.id) {
+                $0.done = true
+                $0.fraction = 1
+                if !ok { $0.error = out.split(separator: "\n").last.map(String.init) ?? "Failed" }
+            }
+            DispatchQueue.main.async { done(ok) }
+            // Finished rows fade out of the list after a few seconds; failed ones stay.
+            if ok { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.transfers.removeAll { $0.id == t.id } } }
+        }
+    }
+
+    private func update(_ id: UUID, _ change: @escaping (inout Transfer) -> Void) {
+        DispatchQueue.main.async {
+            if let i = self.transfers.firstIndex(where: { $0.id == id }) { change(&self.transfers[i]) }
+        }
+    }
+}
+
+struct FilesPage: View {
+    @ObservedObject var model: FilesModel
+    @State private var selection: PhoneFile.ID?
+    @State private var dropping = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Rectangle().fill(Palette.border).frame(height: 1)
+            switch model.state {
+            case .ready: list
+            case .unauthorized: message("lock.iphone", "Allow this Mac on your phone",
+                                        "Tap Allow on “Allow USB debugging?” and tick Always allow")
+            case .noADB: message("wrench.and.screwdriver", "Needs adb", "Install Android Studio or Homebrew’s android-platform-tools")
+            case .none: message("cable.connector", model.loading ? "Looking for your phone…" : "Plug in your phone",
+                                "Files move over the same cable as the internet")
+            }
+            if !model.transfers.isEmpty { transfers }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.background)
+        .task {  // keeps looking until a phone is ready, so approving on the phone is enough
+            model.reload()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                if model.serial == nil { model.reload() }
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: Space.s8) {
+            Button { model.go(to: model.path.count - 1) } label: {
+                Image(systemName: "chevron.left").font(.system(size: IconSize.md, weight: .semibold))
+                    .frame(width: Control.md, height: Control.md)
+            }
+            .buttonStyle(.plain).disabled(model.path.isEmpty)
+            .foregroundStyle(model.path.isEmpty ? Palette.idle : Palette.text)
+            .accessibilityLabel("Back")
+
+            // Breadcrumb: Phone › DCIM › Camera, each part opens that folder.
+            ForEach(Array((["Phone"] + model.path).enumerated()), id: \.offset) { i, part in
+                if i > 0 { Image(systemName: "chevron.right").font(.system(size: IconSize.sm)).foregroundStyle(Palette.textTertiary) }
+                Button(part) { model.go(to: i) }
+                    .buttonStyle(.plain)
+                    .font(.text(i == model.path.count ? TextSize.title : TextSize.subhead, i == model.path.count ? .bold : .regular))
+                    .foregroundStyle(i == model.path.count ? Palette.text : Palette.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            if model.loading { ProgressView().controlSize(.small) }
+            Button(action: upload) {
+                Label("Send to phone", systemImage: "arrow.up").font(.text(TextSize.body, .semibold))
+                    .padding(.horizontal, Space.s16).frame(height: Control.md)
+                    .foregroundStyle(Palette.background).background(Palette.text, in: Capsule())
+            }
+            .buttonStyle(.plain).disabled(model.serial == nil)
+        }
+        .padding(.horizontal, Space.s24).padding(.top, Space.s48).padding(.bottom, Space.s16)
+    }
+
+    private var list: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(model.items) { f in row(f) }
+                if model.items.isEmpty && !model.loading {
+                    Text("Empty folder. Drop files here to send them to the phone")
+                        .font(.text(TextSize.body)).foregroundStyle(Palette.textTertiary).padding(Space.s48)
+                }
+            }
+            .padding(.horizontal, Space.s16).padding(.vertical, Space.s8)
+        }
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: Radius.lg).stroke(Palette.accent, lineWidth: 2)
+                    .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: Radius.lg))
+                    .overlay(Text("Drop to send to \(model.path.last ?? "Phone")").font(.text(TextSize.subhead, .semibold)))
+                    .padding(Space.s8).allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
+            for p in providers {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { DispatchQueue.main.async { model.push(url) } }
+                }
+            }
+            return true
+        }
+    }
+
+    private func row(_ f: PhoneFile) -> some View {
+        HStack(spacing: Space.s12) {
+            Image(systemName: f.isDir ? "folder.fill" : icon(f.name))
+                .font(.system(size: IconSize.lg)).frame(width: IconSize.xl)
+                .foregroundStyle(f.isDir ? Palette.accent : Palette.textSecondary)
+            Text(f.name).font(.text(TextSize.body)).lineLimit(1).truncationMode(.middle)
+            Spacer()
+            Text(f.isDir ? "—" : ByteCountFormatter.string(fromByteCount: f.size, countStyle: .file))
+                .font(.text(TextSize.callout)).foregroundStyle(Palette.textTertiary)
+                .frame(width: 90, alignment: .trailing)
+            Text(f.modified.formatted(date: .abbreviated, time: .shortened))
+                .font(.text(TextSize.callout)).foregroundStyle(Palette.textTertiary)
+                .frame(width: 170, alignment: .trailing)
+        }
+        .padding(.horizontal, Space.s12).frame(height: Control.lg)
+        .background(selection == f.id ? Palette.fill : Color.clear, in: RoundedRectangle(cornerRadius: Radius.md))
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { openItem(f) }
+        .onTapGesture { selection = f.id }
+        .onDrag { dragOut(f) }
+        .contextMenu {
+            Button(f.isDir ? "Open" : "Open on Mac") { openItem(f) }
+            Button("Save to Downloads") { model.pull(f, to: downloads) { if let url = $0 { NSWorkspace.shared.activateFileViewerSelecting([url]) } } }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Open") { openItem(f) }
+        .accessibilityAction(named: "Save to Downloads") { model.pull(f, to: downloads) }
+    }
+
+    private var transfers: some View {
+        VStack(spacing: Space.s8) {
+            ForEach(model.transfers) { t in
+                HStack(spacing: Space.s12) {
+                    Image(systemName: t.toPhone ? "arrow.up" : "arrow.down").font(.system(size: IconSize.sm, weight: .bold))
+                        .foregroundStyle(t.error == nil ? Palette.accent : Palette.danger)
+                    Text(t.name).font(.text(TextSize.callout)).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    if let e = t.error {
+                        Text(e).font(.text(TextSize.footnote)).foregroundStyle(Palette.danger).lineLimit(1)
+                    } else {
+                        // Drawn bar: ImageRenderer screenshots can't draw the native ProgressView.
+                        Capsule().fill(Palette.fill).frame(width: 160, height: Space.s4)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(Palette.accent).frame(width: 160 * t.fraction, height: Space.s4)
+                            }
+                            .accessibilityLabel(t.done ? "Done" : "\(Int(t.fraction * 100)) percent")
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, Space.s24).padding(.vertical, Space.s16)
+        .background(Palette.surface)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.border).frame(height: 1) }
+    }
+
+    private func message(_ symbol: String, _ title: String, _ detail: String) -> some View {
+        VStack(spacing: Space.s12) {
+            Spacer()
+            Image(systemName: symbol).font(.system(size: Hero.stateGlyph)).foregroundStyle(Palette.idle)
+            Text(title).font(.text(TextSize.title, .semibold))
+            Text(detail).font(.text(TextSize.body)).foregroundStyle(Palette.textSecondary)
+            Button("Try again") { model.reload() }.buttonStyle(.plain)
+                .font(.text(TextSize.body, .semibold)).foregroundStyle(Palette.accent).padding(.top, Space.s8)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var downloads: URL { FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0] }
+
+    private func openItem(_ f: PhoneFile) {
+        if f.isDir { model.open(f.name); return }
+        model.pull(f, to: tempFolder()) { if let url = $0 { NSWorkspace.shared.open(url) } }
+    }
+
+    private func upload() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
+        panel.prompt = "Send"
+        guard panel.runModal() == .OK else { return }
+        panel.urls.forEach(model.push)
+    }
+
+    /// Drag to Finder: Finder asks for the file when it is dropped; we pull it then.
+    private func dragOut(_ f: PhoneFile) -> NSItemProvider {
+        let provider = NSItemProvider()
+        provider.suggestedName = f.name
+        let type = f.isDir ? UTType.folder : (UTType(filenameExtension: (f.name as NSString).pathExtension) ?? .data)
+        provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { completion in
+            DispatchQueue.main.async {
+                model.pull(f, to: tempFolder()) { url in
+                    completion(url, false, url == nil ? CocoaError(.fileReadUnknown) : nil)
+                }
+            }
+            return nil
+        }
+        return provider
+    }
+
+    private func icon(_ name: String) -> String {
+        let t = UTType(filenameExtension: (name as NSString).pathExtension)
+        if t?.conforms(to: .image) == true { return "photo" }
+        if t?.conforms(to: .movie) == true { return "film" }
+        if t?.conforms(to: .audio) == true { return "music.note" }
+        if t?.conforms(to: .archive) == true { return "doc.zipper" }
+        return "doc"
+    }
+}
+
+/// A fresh temp folder per pull, so two files with the same name never collide.
+func tempFolder() -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("wasl/\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
