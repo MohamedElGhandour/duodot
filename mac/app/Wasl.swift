@@ -467,7 +467,11 @@ struct WaslApp: App {
         Window("Wasl", id: "main") {
             MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle)
                 .frame(minWidth: 900, minHeight: 600)
-                .onAppear { NSApp.activate(ignoringOtherApps: true) }
+                .onAppear {
+                    // Wasl is light only: without this, Dark mode paints sheet frames and borders dark.
+                    NSApp.appearance = NSAppearance(named: .aqua)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 720)
