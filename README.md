@@ -1,51 +1,91 @@
-<div align="center">
+<p align="center"><img src="docs/images/icon.png" alt="Wasl icon: a phone dot linked to a glowing green Mac dot" width="96"></p>
+<h1 align="center">Wasl · وصل</h1>
 
-# Wasl · وصل
+<p align="center">
+  <b>Your Android phone, connected to your Mac with one USB cable.</b><br>
+  Use the phone's internet on the Mac, browse its files and photos, and see how much data you use.
+</p>
 
-**Your Android phone, connected to your Mac.**
-Use the phone's internet on your Mac over a USB cable, the way USB tethering works on a Windows PC.
-Files, camera and screen are next.
+<p align="center">
+  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-1fb267?logo=apple&logoColor=white">
+  <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-native-111111">
+  <img alt="Rust engine" src="https://img.shields.io/badge/engine-Rust-b7410e?logo=rust&logoColor=white">
+  <img alt="SwiftUI app" src="https://img.shields.io/badge/app-SwiftUI-0a84ff?logo=swift&logoColor=white">
+  <img alt="No phone app needed" src="https://img.shields.io/badge/phone%20app-not%20needed-6e6e73">
+</p>
 
-*Wasl* (وصل) is Arabic for "connection".
+<p align="center"><sub><i>Wasl</i> (وصل) is Arabic for "connection". Built and tested with a Galaxy S26 Ultra and an Apple Silicon MacBook.</sub></p>
 
-![Wasl main window, connected to a Samsung phone](docs/screenshot.png)
+---
 
-</div>
+## Interface
+
+<p align="center"><img src="docs/images/screen-internet.png" alt="Wasl's main window: Connected, Your Mac is online through your phone, with this connection's data, the month's total and the phone's IP address" width="100%"></p>
+
+A white window with the phone's features down the left. **Internet** shows whether your Mac is online through the phone, with one button to turn it on or off. Below it, **This connection** counts what you've downloaded and uploaded and how long you've been connected, and the **month** card keeps a total for every month.
+
+The antenna is grey with a slash until the phone connects, then turns green. A short sound plays when the link comes up (Glass) and when it drops (Funk). While the window is open Wasl is in the Dock and Cmd-Tab; close it and Wasl stays as an icon in the menu bar.
+
+## How to use it
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/images/screen-panel.png" width="380" alt="The menu bar panel: Connected, the IP address and a Turn off button"><br><b>1. Turn it on</b><br><sub>Click <b>Turn on</b> once and enter your Mac password. The engine is installed and starts with your Mac from then on.</sub></td>
+    <td align="center" width="50%"><img src="docs/images/screen-guide.png" width="420" alt="Step-by-step screens: Settings, Connections, Mobile Hotspot and Tethering, USB tethering"><br><b>2. Plug in the phone</b><br><sub>Wasl turns on USB tethering for you. If it can't, it shows you exactly where to tap on the phone.</sub></td>
+  </tr>
+</table>
+
+That's it: every app on the Mac, games included, now goes online through the phone. When the phone is plugged in, Wasl puts it **before Wi-Fi**, so you don't have to turn Wi-Fi off.
 
 ## Features
 
-| Feature | Status | What it does |
-|---|---|---|
-| **Internet (USB tethering)** | ✅ Works | Your Mac gets internet from the phone over the cable. All apps, games and UDP included. |
-| Auto-start tethering | ✅ Works | Wasl switches the phone into USB tethering for you (needs USB debugging), or shows step-by-step screens if it can't. |
-| Files | 🔜 Planned | Drag and drop files between the phone and the Mac. |
-| Camera | 🔜 Planned | Use the phone's camera as a Mac webcam. |
-| Screen | 🔜 Planned | See and control the phone from the Mac. |
-| Wi-Fi connection | 🔜 Later | Everything above without the cable. |
+### Internet over the cable
 
-Measured on a Galaxy S26 Ultra and an Apple Silicon MacBook: connects in under half a second, **~16 ms** ping, **~200 Mbit/s** download (results in [`memo/tests.md`](memo/tests.md)).
+- **Like USB tethering on Windows.** Android tethers with RNDIS, which macOS has no driver for. Wasl adds the missing driver in userspace: no kernel extension, no changes to macOS security settings, no app on the phone.
+- **Fast enough for games.** Connects in under half a second. Measured on a Galaxy S26 Ultra: about **16 ms** ping and **200 Mbit/s** download ([`memo/tests.md`](memo/tests.md)). TCP, UDP and DNS all go through it.
+- **Phone first.** While the phone is connected it's the Mac's main route, even with Wi-Fi on. Unplug it and the Mac goes back to Wi-Fi by itself.
+- **Turns tethering on for you.** With USB debugging on and the Mac approved, Wasl switches the phone to USB tethering whenever you plug it in. The switch for this is on the Internet page.
+- **Shows you how when it can't.** If the phone hasn't approved the Mac, a window opens with the three screens to tap on a Samsung phone. **Show me how** opens it again.
+
+### Usage
+
+- **This connection:** download, upload and how long you've been connected.
+- **Every month:** the month's total with a small bar for each month; the arrows go back through earlier months.
+- The engine counts the bytes itself, so the numbers match what really went through the phone.
+
+### Files and photos
+
+- **Files:** browse the phone's folders from the Mac and drag files both ways, to and from Finder, over the same cable. Your internet keeps working while files move.
+- **Gallery:** the phone's photos and videos, newest first and grouped by month. Thumbnails load as you scroll and are kept on the Mac, so photos you've seen show up at once. Open a photo or video right inside Wasl.
+
+### Coming next
+
+| Feature | Status |
+|---|---|
+| Phone screen on the Mac, with mouse and keyboard control | Planned |
+| Phone camera as a Mac webcam | Planned |
+| The same features over Wi-Fi, without the cable | Later |
 
 ## How it works
 
-Android's USB tethering speaks **RNDIS**, a Microsoft protocol. Windows has a driver for it; macOS doesn't, so plugging the phone into a Mac does nothing. Wasl adds the missing piece in userspace, with no kernel extension and no changes to macOS security settings:
-
 ```mermaid
 flowchart LR
-  phone["Android phone<br/>USB tethering (RNDIS)"] -- USB cable --> engine
+  phone["Android phone<br/>USB tethering (RNDIS) + USB debugging"] -- USB cable --> engine
   subgraph mac["Mac"]
-    engine["Wasl engine (Rust)<br/>speaks RNDIS, gets an IP by DHCP"] --> utun["utun network interface"]
+    engine["Wasl engine (Rust)<br/>RNDIS, DHCP, byte counts"] --> utun["utun network interface"]
     utun --> apps["Every app on the Mac"]
-    ui["Wasl app (SwiftUI)<br/>status, on/off, auto-tethering"] -. status .-> engine
+    ui["Wasl app (SwiftUI)<br/>status, usage, files, gallery"] -. status socket .-> engine
+    ui -. adb .-> phone
   end
 ```
 
-- **Engine** (`mac/core`, Rust): claims the phone's RNDIS interface, which macOS leaves unclaimed, runs its own ARP and DHCP, and exposes the link as a `utun` network interface. macOS then routes traffic and DNS through it like any other network. It runs as a background service with admin rights.
-- **App** (`mac/app`, SwiftUI): a white window and a menu bar icon showing the status, with one on/off button. It can switch the phone into tethering over ADB.
-- **No phone app** is needed for internet: the phone's own tethering does the work.
+- **Engine** ([`mac/core`](mac/core), Rust): claims the phone's RNDIS interface, runs its own ARP and DHCP, and exposes the link as a `utun` interface. macOS then routes traffic and DNS through it like any other network. It runs as a background service (`app.wasl.core`) with admin rights and reports its state on `/var/run/wasl.sock`.
+- **App** ([`mac/app`](mac/app), SwiftUI): the window and the menu bar icon. It reads the engine's status and talks to the phone over ADB to turn on tethering and to move files.
+- **Design system** ([`mac/app/Tokens.swift`](mac/app/Tokens.swift)): every size, space and color comes from one file, and [`mac/scripts/check-tokens.sh`](mac/scripts/check-tokens.sh) stops the build if a raw value sneaks in.
 
 ## Get started
 
-**You need:** a Mac with Apple Silicon (macOS 13 or later), an Android phone with USB tethering, a USB cable, and the Rust toolchain plus Xcode command line tools to build.
+**You need:** a Mac with Apple Silicon (macOS 13 or later), an Android phone with USB tethering, a USB cable, the Rust toolchain and the Xcode command line tools. For auto-tethering and Files: USB debugging on the phone and `adb` ([Android platform tools](https://developer.android.com/tools/releases/platform-tools)).
 
 1. **Build** the app:
 
@@ -59,23 +99,24 @@ flowchart LR
    open mac/build/Wasl.app
    ```
 
-3. Click **Turn on** and enter your Mac password. This installs the engine as a background service that starts at boot.
-4. **Plug in the phone.** Wasl turns on USB tethering for you if USB debugging is on and the Mac is approved; otherwise it shows you where to tap. To make the phone do it on its own every time: *Developer options → Default USB configuration → USB tethering*.
+3. Click **Turn on** and enter your Mac password.
+4. **Plug in the phone** and tap **Allow** on "Allow USB debugging?" (tick *Always allow*).
 
-Turn **Wi-Fi off** on the Mac if you want all traffic to go through the phone; macOS prefers Wi-Fi when both are connected.
+To have the phone start tethering on its own every time: *Developer options → Default USB configuration → USB tethering*.
 
 ## Project layout
 
 | Path | What's there |
 |---|---|
 | [`mac/core`](mac/core) | Tethering engine (Rust) |
-| [`mac/app`](mac/app) | Mac app (SwiftUI) |
+| [`mac/app`](mac/app) | Mac app (SwiftUI): window, menu bar, Files, Gallery, design tokens |
+| [`mac/icon`](mac/icon) | The app icon, drawn in code |
 | [`mac/build.sh`](mac/build.sh) | Builds `mac/build/Wasl.app` |
-| [`memo/`](memo) | Decisions, research, tests and the security review |
+| [`memo/`](memo) | Decisions, research, tests, the security review, and every issue and PR with before and after screenshots |
 
 ## Security
 
-The engine runs as root because it creates a network interface and changes routes and DNS. Its code was security-reviewed before use; the serious finding (a phone could take over the Mac's routes) is fixed. Four smaller items are still open and listed in [`memo/security-review.md`](memo/security-review.md). Fix them before sharing builds with others.
+The engine runs as root because it creates a network interface and changes routes and DNS. Its code was security-reviewed before use; the serious finding (a phone could take over the Mac's routes) is fixed. Smaller open items are listed in [`memo/security-review.md`](memo/security-review.md). Fix them before sharing builds with others.
 
 ## Credits
 
