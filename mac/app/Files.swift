@@ -2,6 +2,7 @@
 // adb rides alongside USB tethering (MTP can't), so this never touches the phone's USB mode.
 import SwiftUI
 import UniformTypeIdentifiers
+import QuickLook
 
 let phoneRoot = "/storage/emulated/0"
 
@@ -10,7 +11,8 @@ struct PhoneFile: Identifiable, Hashable {
     let isDir: Bool
     let size: Int64
     let modified: Date
-    var id: String { name }
+    var remote: String?  // full phone path when it isn't in the open folder (gallery)
+    var id: String { remote ?? name }
 }
 
 func shellQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
@@ -73,6 +75,11 @@ final class FilesModel: ObservableObject {
     @Published var items: [PhoneFile] = []
     @Published var loading = false
     @Published var transfers: [Transfer] = []
+    @Published var showPhotos = UserDefaults.standard.bool(forKey: "showPhotos") {  // reopens where you left off
+        didSet { UserDefaults.standard.set(showPhotos, forKey: "showPhotos") }
+    }
+    @Published var photos: [PhoneFile] = []
+    @Published var preview: URL?  // shown with Quick Look inside the app
     private let queue = DispatchQueue(label: "wasl.files", attributes: .concurrent)
 
     var dir: String { ([phoneRoot] + path).joined(separator: "/") }
@@ -80,27 +87,36 @@ final class FilesModel: ObservableObject {
 
     func reload() {
         loading = true
-        let dir = dir
+        let dir = dir, showPhotos = showPhotos
         queue.async {
             let state = phoneState()
             var items: [PhoneFile]?
-            if case .ready(let s) = state { items = listPhone(s, dir) }
+            if case .ready(let s) = state { items = showPhotos ? listPhotos(s) : listPhone(s, dir) }
             DispatchQueue.main.async {
                 self.state = state
-                if dir == self.dir { self.items = items ?? [] }
+                if showPhotos { self.photos = items ?? [] }
+                else if dir == self.dir { self.items = items ?? [] }
                 self.loading = false
             }
         }
     }
 
     func open(_ folder: String) { path.append(folder); items = []; reload() }
+
+    /// Photos and videos open in Quick Look inside Wasl; anything else in its Mac app.
+    func show(_ f: PhoneFile) {
+        pull(f, to: tempFolder()) { url in
+            guard let url else { return }
+            if isMedia(f.name) { self.preview = url } else { NSWorkspace.shared.open(url) }
+        }
+    }
     func go(to depth: Int) { path = Array(path.prefix(depth)); items = []; reload() }
 
     /// Copies a phone file or folder into `dest` (a Mac folder). Calls back on the main thread.
     func pull(_ file: PhoneFile, to dest: URL, done: ((URL?) -> Void)? = nil) {
         guard let serial else { return }
         let target = dest.appendingPathComponent(file.name)
-        run(name: file.name, toPhone: false, args: ["-s", serial, "pull", dir + "/" + file.name, dest.path],
+        run(name: file.name, toPhone: false, args: ["-s", serial, "pull", file.remote ?? dir + "/" + file.name, dest.path],
             total: file.size, sizeNow: { (try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int64) ?? nil }) { ok in
             done?(ok ? target : nil)
         }
@@ -160,7 +176,7 @@ struct FilesPage: View {
             header
             Rectangle().fill(Palette.border).frame(height: 1)
             switch model.state {
-            case .ready: list
+            case .ready: if model.showPhotos { PhotoGrid(model: model) } else { list }
             case .unauthorized: message("lock.iphone", "Allow this Mac on your phone",
                                         "Tap Allow on “Allow USB debugging?” and tick Always allow")
             case .noADB: message("wrench.and.screwdriver", "Needs adb", "Install Android Studio or Homebrew’s android-platform-tools")
@@ -171,6 +187,7 @@ struct FilesPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.background)
+        .quickLookPreview($model.preview)
         .task {  // keeps looking until a phone is ready, so approving on the phone is enough
             model.reload()
             while !Task.isCancelled {
@@ -181,6 +198,50 @@ struct FilesPage: View {
     }
 
     private var header: some View {
+        HStack(spacing: Space.s8) {
+            if model.showPhotos {
+                Text("Photos").font(.text(TextSize.title, .bold)).padding(.leading, Space.s8)
+            } else {
+                folderPath
+            }
+            Spacer()
+            if model.loading { ProgressView().controlSize(.small) }
+            modeSwitch
+            if !model.showPhotos {
+                Button(action: upload) {
+                    Label("Send to phone", systemImage: "arrow.up").font(.text(TextSize.body, .semibold))
+                        .padding(.horizontal, Space.s16).frame(height: Control.md)
+                        .foregroundStyle(Palette.background).background(Palette.text, in: Capsule())
+                }
+                .buttonStyle(.plain).disabled(model.serial == nil)
+            }
+        }
+        .padding(.horizontal, Space.s24).padding(.top, Space.s48).padding(.bottom, Space.s16)
+    }
+
+    /// Folders | Photos
+    private var modeSwitch: some View {
+        HStack(spacing: Space.s2) {
+            ForEach([false, true], id: \.self) { photos in
+                Button {
+                    model.showPhotos = photos
+                    model.reload()
+                } label: {
+                    Text(photos ? "Photos" : "Folders").font(.text(TextSize.callout, .semibold))
+                        .padding(.horizontal, Space.s12).frame(height: Control.sm)
+                        .foregroundStyle(model.showPhotos == photos ? Palette.text : Palette.textSecondary)
+                        .background(model.showPhotos == photos ? Palette.background : Color.clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(model.showPhotos == photos ? .isSelected : [])
+            }
+        }
+        .padding(Space.s2)
+        .background(Palette.fill, in: Capsule())
+    }
+
+    private var folderPath: some View {
         HStack(spacing: Space.s8) {
             Button { model.go(to: model.path.count - 1) } label: {
                 Image(systemName: "chevron.left").font(.system(size: IconSize.md, weight: .semibold))
@@ -199,16 +260,7 @@ struct FilesPage: View {
                     .foregroundStyle(i == model.path.count ? Palette.text : Palette.textSecondary)
                     .lineLimit(1)
             }
-            Spacer()
-            if model.loading { ProgressView().controlSize(.small) }
-            Button(action: upload) {
-                Label("Send to phone", systemImage: "arrow.up").font(.text(TextSize.body, .semibold))
-                    .padding(.horizontal, Space.s16).frame(height: Control.md)
-                    .foregroundStyle(Palette.background).background(Palette.text, in: Capsule())
-            }
-            .buttonStyle(.plain).disabled(model.serial == nil)
         }
-        .padding(.horizontal, Space.s24).padding(.top, Space.s48).padding(.bottom, Space.s16)
     }
 
     private var list: some View {
@@ -259,9 +311,9 @@ struct FilesPage: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { openItem(f) }
         .onTapGesture { selection = f.id }
-        .onDrag { dragOut(f) }
+        .onDrag { phoneDrag(f, model) }
         .contextMenu {
-            Button(f.isDir ? "Open" : "Open on Mac") { openItem(f) }
+            Button("Open") { openItem(f) }
             Button("Save to Downloads") { model.pull(f, to: downloads) { if let url = $0 { NSWorkspace.shared.activateFileViewerSelecting([url]) } } }
         }
         .accessibilityElement(children: .combine)
@@ -309,11 +361,10 @@ struct FilesPage: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var downloads: URL { FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0] }
 
     private func openItem(_ f: PhoneFile) {
         if f.isDir { model.open(f.name); return }
-        model.pull(f, to: tempFolder()) { if let url = $0 { NSWorkspace.shared.open(url) } }
+        model.show(f)
     }
 
     private func upload() {
@@ -323,22 +374,6 @@ struct FilesPage: View {
         panel.prompt = "Send"
         guard panel.runModal() == .OK else { return }
         panel.urls.forEach(model.push)
-    }
-
-    /// Drag to Finder: Finder asks for the file when it is dropped; we pull it then.
-    private func dragOut(_ f: PhoneFile) -> NSItemProvider {
-        let provider = NSItemProvider()
-        provider.suggestedName = f.name
-        let type = f.isDir ? UTType.folder : (UTType(filenameExtension: (f.name as NSString).pathExtension) ?? .data)
-        provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { completion in
-            DispatchQueue.main.async {
-                model.pull(f, to: tempFolder()) { url in
-                    completion(url, false, url == nil ? CocoaError(.fileReadUnknown) : nil)
-                }
-            }
-            return nil
-        }
-        return provider
     }
 
     private func icon(_ name: String) -> String {
@@ -357,3 +392,26 @@ func tempFolder() -> URL {
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }
+
+/// Drag to Finder: Finder asks for the file when it is dropped; we pull it then.
+func phoneDrag(_ f: PhoneFile, _ model: FilesModel) -> NSItemProvider {
+    let provider = NSItemProvider()
+    provider.suggestedName = f.name
+    let type = f.isDir ? UTType.folder : (UTType(filenameExtension: (f.name as NSString).pathExtension) ?? .data)
+    provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { completion in
+        DispatchQueue.main.async {
+            model.pull(f, to: tempFolder()) { url in
+                completion(url, false, url == nil ? CocoaError(.fileReadUnknown) : nil)
+            }
+        }
+        return nil
+    }
+    return provider
+}
+
+func isMedia(_ name: String) -> Bool {
+    guard let t = UTType(filenameExtension: (name as NSString).pathExtension) else { return false }
+    return t.conforms(to: .image) || t.conforms(to: .audiovisualContent)
+}
+
+var downloads: URL { FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0] }

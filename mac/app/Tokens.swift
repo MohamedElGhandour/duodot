@@ -66,6 +66,7 @@ enum Palette {
     static let accentGlow = accent.opacity(0.9)
     static let danger = Color(red: 0.8, green: 0.2, blue: 0.2)
     static let warning = Color(red: 0.85, green: 0.5, blue: 0.0)
+    static let scrim = Color.black.opacity(0.35)  // behind the play mark on video thumbnails
 }
 
 extension Font {
