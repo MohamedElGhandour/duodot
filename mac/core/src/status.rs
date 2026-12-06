@@ -27,6 +27,11 @@ pub struct Status {
     pub dns: Vec<Ipv4Addr>,
     pub packets_in: u64,
     pub packets_out: u64,
+    /// IP bytes through the phone during this connection.
+    pub bytes_in: u64,
+    pub bytes_out: u64,
+    /// When this connection's tunnel first came up, in Unix seconds.
+    pub since: u64,
 }
 
 impl Status {
@@ -38,7 +43,7 @@ impl Status {
             .collect::<Vec<_>>()
             .join(",");
         format!(
-            "state={}\tdevice={}\tinterface={}\taddress={}\tgateway={}\tdns={}\tin={}\tout={}\n",
+            "state={}\tdevice={}\tinterface={}\taddress={}\tgateway={}\tdns={}\tin={}\tout={}\tbytes_in={}\tbytes_out={}\tsince={}\n",
             if self.link_up { "connected" } else { "waiting" },
             // A tab in the descriptor string would break the framing.
             self.device.as_deref().unwrap_or("-").replace('\t', " "),
@@ -48,6 +53,9 @@ impl Status {
             if dns.is_empty() { "-".into() } else { dns },
             self.packets_in,
             self.packets_out,
+            self.bytes_in,
+            self.bytes_out,
+            self.since,
         )
     }
 }
@@ -182,6 +190,9 @@ mod tests {
             dns: vec![Ipv4Addr::new(192, 0, 2, 57)],
             packets_in: 12,
             packets_out: 34,
+            bytes_in: 1500,
+            bytes_out: 600,
+            since: 1_796_000_000,
         };
         let line = status.encode();
         assert!(line.starts_with("state=connected\t"));
@@ -189,6 +200,7 @@ mod tests {
         // The device name has spaces; it must stay one field.
         assert!(line.contains("device=Xiaomi Redmi Note 10S\t"));
         assert!(line.contains("address=192.0.2.112"));
+        assert!(line.contains("\tbytes_in=1500\tbytes_out=600\tsince=1796000000\n"));
         assert!(line.ends_with('\n'));
     }
 
