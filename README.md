@@ -1,4 +1,6 @@
-# Tethrd
+# Wasl (وصل)
+
+*Wasl* is Arabic for "connection".
 
 Connect your Android phone to your Mac with a USB cable and use it from the Mac: its internet, its files, its camera, its screen.
 
