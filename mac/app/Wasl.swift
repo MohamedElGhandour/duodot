@@ -380,41 +380,27 @@ struct MainWindow: View {
                     }
                 }
                 Spacer()
-                // One light block: usage on top, phone details under it, same columns and type.
-                let usage = status.hasUsage || !status.months.isEmpty
-                if usage || status.connected {
-                    VStack(spacing: 0) {
-                        if usage {
-                            HStack(alignment: .top, spacing: 0) {
-                                if status.connected && status.hasUsage {
-                                    Stat(label: Text("This connection"), value: bytes(status.sessionIn + status.sessionOut),
-                                         detail: split(status.sessionIn, status.sessionOut))
-                                }
-                                MonthStat(months: status.months)
-                                if status.connected, let since = status.since {
-                                    // Re-rendered by the 2-second status refresh.
-                                    Stat(label: Text("Connected for"),
-                                         value: Duration.seconds(max(0, Date().timeIntervalSince(since)))
-                                            .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
-                                }
-                            }
-                            .padding(.vertical, Space.s20)
+                // Usage as two white panels, the phone details as a quiet line under them.
+                VStack(spacing: Space.s16) {
+                    if status.hasUsage || !status.months.isEmpty {
+                        HStack(alignment: .top, spacing: Space.s16) {
+                            if status.connected && status.hasUsage { SessionPanel(status: status) }
+                            MonthPanel(months: status.months)
                         }
-                        if usage && status.connected {
-                            Rectangle().fill(Palette.border).frame(height: 1).padding(.horizontal, Space.s24)
-                        }
-                        if status.connected {
-                            HStack(spacing: 0) {
-                                info("Phone", phoneName)
-                                info("IP address", status.address.isEmpty ? "—" : status.address)
-                                info("Gateway", status.gateway.isEmpty ? "—" : status.gateway)
-                            }
-                            .padding(.vertical, Space.s20)
-                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
-                    .padding(Space.s32)
+                    if status.connected {
+                        HStack(spacing: Space.s8) {
+                            Label(phoneName, systemImage: "iphone")
+                            Text("·")
+                            Text("IP \(status.address.isEmpty ? "—" : status.address)")
+                            Text("·")
+                            Text("Gateway \(status.gateway.isEmpty ? "—" : status.gateway)")
+                        }
+                        .font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
+                    }
                 }
+                .padding(Space.s32)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
@@ -426,9 +412,6 @@ struct MainWindow: View {
         return maker.prefix(1).uppercased() + maker.dropFirst().lowercased() + " phone"
     }
 
-    private func info(_ label: String, _ value: String) -> some View {
-        Stat(label: Text(label), value: value)
-    }
 }
 
 // Backup when Wasl can't switch the phone itself: three drawn Samsung settings screens.
@@ -586,33 +569,90 @@ func bytes(_ n: Int64) -> String {
     return f.string(fromByteCount: n)
 }
 
-/// "↓ 52.3 MB  ↑ 16.2 MB"
-func split(_ down: Int64, _ up: Int64) -> String { "↓ \(bytes(down))   ↑ \(bytes(up))" }
-
-/// One column of the Internet page's details block: grey label, value, optional small line.
-struct Stat<Label: View>: View {
-    let label: Label
-    let value: String
-    var detail: String?
+/// A white panel with a hairline border: the usage panels on the Internet page.
+struct UsagePanel<Content: View>: View {
+    @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(spacing: Space.s8) {
-            label.font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
-                .frame(height: IconSize.xl)  // same height as the month label with its arrows
-            Text(value).font(.text(TextSize.body, .medium)).lineLimit(1)
-            if let detail {
-                Text(detail).font(.text(TextSize.caption)).foregroundStyle(Palette.textTertiary)
-                    .accessibilityLabel(detail.replacingOccurrences(of: "↓", with: "downloaded")
-                        .replacingOccurrences(of: "↑", with: ", uploaded"))
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .contain)
+        VStack(alignment: .leading, spacing: Space.s12) { content }
+            .padding(Space.s20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).stroke(Palette.border, lineWidth: 1))
+            .accessibilityElement(children: .contain)
     }
 }
 
-/// Data used in one month, labelled "‹ December 2026 ›". Opens on the current month.
-struct MonthStat: View {
+/// Download and upload as one bar, with a legend under it.
+struct SplitBar: View {
+    let down: Int64
+    let up: Int64
+
+    var body: some View {
+        let total = max(down + up, 1)
+        VStack(alignment: .leading, spacing: Space.s8) {
+            GeometryReader { geo in
+                HStack(spacing: Space.s2) {
+                    Capsule().fill(Palette.accent)
+                        .frame(width: max(Space.s4, geo.size.width * CGFloat(down) / CGFloat(total)))
+                    Capsule().fill(Palette.accentMuted)
+                }
+            }
+            .frame(height: Space.s8)
+            HStack(spacing: Space.s16) {
+                legend(Palette.accent, "Download", down)
+                legend(Palette.accentMuted, "Upload", up)
+            }
+        }
+    }
+
+    private func legend(_ color: Color, _ name: String, _ n: Int64) -> some View {
+        HStack(spacing: Space.s4) {
+            Circle().fill(color).frame(width: Space.s8, height: Space.s8)
+            Text(name).foregroundStyle(Palette.textTertiary)
+            Text(bytes(n)).foregroundStyle(Palette.textSecondary)
+        }
+        .font(.text(TextSize.footnote))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// This connection: the total in big type, a live "connected for" pill, the download / upload bar.
+struct SessionPanel: View {
+    let status: Status
+
+    var body: some View {
+        UsagePanel {
+            HStack {
+                Text("This connection").font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
+                Spacer()
+                if let since = status.since {
+                    // Re-rendered by the 2-second status refresh.
+                    let running = Duration.seconds(max(0, Date().timeIntervalSince(since)))
+                        .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+                    HStack(spacing: Space.s4) {
+                        Circle().fill(Palette.accent).frame(width: Space.s8, height: Space.s8)
+                            .shadow(color: Palette.accentGlow, radius: Space.s4)
+                        Text(running).font(.text(TextSize.footnote, .medium)).foregroundStyle(Palette.accent)
+                    }
+                    .padding(.horizontal, Space.s8).frame(height: Control.sm / 1.4)
+                    .background(Palette.accentSoft, in: Capsule())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Connected for \(running)")
+                }
+            }
+            .frame(height: IconSize.xl)
+            Text(bytes(status.sessionIn + status.sessionOut)).font(.text(TextSize.display, .bold))
+                .accessibilityLabel("\(bytes(status.sessionIn + status.sessionOut)) used")
+            Spacer(minLength: 0)
+            SplitBar(down: status.sessionIn, up: status.sessionOut)
+        }
+    }
+}
+
+/// One month's data with "‹ December 2026 ›" and six months of bars to pick from.
+/// Opens on the current month.
+struct MonthPanel: View {
     let months: [String: (down: Int64, up: Int64)]
     @State private var offset: Int  // 0 = this month, -1 = last month, …
 
@@ -621,23 +661,71 @@ struct MonthStat: View {
         _offset = State(initialValue: offset)
     }
 
-    private var month: Date {
+    private func date(_ offset: Int) -> Date {
         Calendar.current.date(byAdding: .month, value: offset, to: Date()) ?? Date()
     }
-    private func key(_ date: Date) -> String {
-        let c = Calendar.current.dateComponents([.year, .month], from: date)
+    private func key(_ offset: Int) -> String {
+        let c = Calendar.current.dateComponents([.year, .month], from: date(offset))
         return String(format: "%04d-%02d", c.year ?? 0, c.month ?? 0)
     }
+    private func total(_ offset: Int) -> Int64 {
+        let m = months[key(offset)] ?? (0, 0)
+        return m.down + m.up
+    }
     // Keys sort as dates, so the oldest recorded month bounds the back arrow.
-    private var canGoBack: Bool { months.keys.contains { $0 < key(month) } }
+    private var canGoBack: Bool { months.keys.contains { $0 < key(offset) } }
+    // Six bars ending at this month, or at the picked month once it is older.
+    private var bars: [Int] { let end = min(0, offset + 5); return Array((end - 5)...end) }
 
     var body: some View {
-        let total = months[key(month)] ?? (0, 0)
-        Stat(label: HStack(spacing: Space.s4) {
-            arrow("chevron.left", "Previous month", enabled: canGoBack) { offset -= 1 }
-            Text(month.formatted(.dateTime.month(.wide).year())).accessibilityAddTraits(.isHeader)
-            arrow("chevron.right", "Next month", enabled: offset < 0) { offset += 1 }
-        }, value: bytes(total.down + total.up), detail: split(total.down, total.up))
+        let m = months[key(offset)] ?? (0, 0)
+        UsagePanel {
+            HStack(spacing: Space.s4) {
+                Text(date(offset).formatted(.dateTime.month(.wide).year()))
+                    .font(.text(TextSize.footnote, .medium)).foregroundStyle(Palette.textSecondary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                arrow("chevron.left", "Previous month", enabled: canGoBack) { offset -= 1 }
+                arrow("chevron.right", "Next month", enabled: offset < 0) { offset += 1 }
+            }
+            .frame(height: IconSize.xl)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: Space.s8) {
+                    Text(bytes(m.down + m.up)).font(.text(TextSize.display, .bold))
+                        .accessibilityLabel("\(bytes(m.down + m.up)) used")
+                    Text("↓ \(bytes(m.down))   ↑ \(bytes(m.up))")
+                        .font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
+                        .accessibilityLabel("\(bytes(m.down)) downloaded, \(bytes(m.up)) uploaded")
+                }
+                Spacer(minLength: Space.s16)
+                chart
+            }
+        }
+    }
+
+    private var chart: some View {
+        let peak = max(bars.map(total).max() ?? 0, 1)
+        return HStack(alignment: .bottom, spacing: Space.s8) {
+            ForEach(bars, id: \.self) { o in
+                Button { offset = o } label: {
+                    VStack(spacing: Space.s4) {
+                        RoundedRectangle(cornerRadius: Radius.sm)
+                            .fill(o == offset ? Palette.accent : Palette.fill)
+                            .frame(width: Chart.barWidth,
+                                   height: max(Space.s4, Chart.height * CGFloat(total(o)) / CGFloat(peak)))
+                            .frame(height: Chart.height, alignment: .bottom)
+                        Text(date(o).formatted(.dateTime.month(.narrow)))
+                            .font(.text(TextSize.caption, o == offset ? .semibold : .regular))
+                            .foregroundStyle(o == offset ? Palette.text : Palette.textTertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(o > 0)
+                .accessibilityLabel("\(date(o).formatted(.dateTime.month(.wide).year())), \(bytes(total(o)))")
+                .accessibilityAddTraits(o == offset ? .isSelected : [])
+            }
+        }
     }
 
     private func arrow(_ icon: String, _ name: String, enabled: Bool, _ step: @escaping () -> Void) -> some View {

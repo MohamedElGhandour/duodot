@@ -63,6 +63,8 @@ enum Palette {
     static let idle = Color(white: 0.75)         // status icon when not connected
     static let accent = Color(red: 0.13, green: 0.70, blue: 0.40)
     static let accentSoft = accent.opacity(0.12)
+    static let accentMuted = accent.opacity(0.35)  // upload share in the usage bar
+    static let accentGlow = accent.opacity(0.9)    // glow on the live "connected for" dot
     static let danger = Color(red: 0.8, green: 0.2, blue: 0.2)
     static let warning = Color(red: 0.85, green: 0.5, blue: 0.0)
     static let scrim = Color.black.opacity(0.35)  // behind the play mark on video thumbnails
@@ -93,4 +95,10 @@ enum Hero {
     static let glyphCompact: CGFloat = 40
     static let phoneCorner: CGFloat = 20
     static let stateGlyph: CGFloat = 40  // Files page: no phone / not approved
+}
+
+/// The month usage bars on the Internet page.
+enum Chart {
+    static let height: CGFloat = 56
+    static let barWidth: CGFloat = 14
 }
