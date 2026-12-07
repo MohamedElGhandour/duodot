@@ -139,6 +139,9 @@ final class Model: ObservableObject {
     }
     private var timer: Timer?
     @Published var needsApproval = false
+    @Published var sounds = UserDefaults.standard.object(forKey: "sounds") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(sounds, forKey: "sounds") }
+    }
     // Open at login: on by default (set once on first launch), then whatever the switch says.
     @Published var openAtLogin = SMAppService.mainApp.status == .enabled {
         didSet {
@@ -170,7 +173,7 @@ final class Model: ObservableObject {
         status = readStatus()
         status.connecting = status.on && !status.connected && (!status.device.isEmpty || tethering)
         // Sound when the link changes (not on the first read at launch).
-        if loaded, was != status.connected { NSSound(named: status.connected ? "Glass" : "Funk")?.play() }
+        if loaded, sounds, was != status.connected { NSSound(named: status.connected ? "Glass" : "Funk")?.play() }
         loaded = true
         // On, phone not tethering yet: ask it to start. At most every 10 s so a phone
         // that refuses (or a user who just turned it off) isn't hammered.
@@ -266,6 +269,7 @@ struct MainWindow: View {
     @Binding var autoTether: Bool
     var openAtLogin: Binding<Bool> = .constant(true)
     var loginNeedsApproval = false
+    var sounds: Binding<Bool> = .constant(true)
     var needsApproval = false
     var showGuide = false
     let toggle: () -> Void
@@ -301,35 +305,16 @@ struct MainWindow: View {
                 }
                 .padding(.horizontal, Space.s12).padding(.top, Space.s48).padding(.bottom, Space.s24)
 
-                ForEach(features, id: \.0) { f in
-                    Button { page = f.0 } label: {
-                        HStack(spacing: Space.s12) {
-                            Image(systemName: f.1).font(.system(size: IconSize.md)).frame(width: IconSize.xl)
-                            Text(f.0).font(.text(TextSize.body, page == f.0 ? .semibold : .regular))
-                            Spacer()
-                            if !f.2 {
-                                Text("Soon").font(.text(TextSize.caption, .medium))
-                                    .padding(.horizontal, Space.s8).padding(.vertical, Space.s2)
-                                    .background(Palette.fill, in: Capsule())
-                            }
-                        }
-                        .foregroundStyle(f.2 ? Palette.text : Palette.textTertiary)
-                        .padding(.horizontal, Space.s12).frame(height: Control.lg)
-                        .background(page == f.0 ? Palette.fill : Color.clear, in: RoundedRectangle(cornerRadius: Radius.lg))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.waslRow)
-                    .disabled(!f.2)
-                    .accessibilityAddTraits(page == f.0 ? .isSelected : [])
-                }
+                ForEach(features, id: \.0) { f in sidebarRow(f.0, f.1, enabled: f.2) }
                 Spacer()
+                sidebarRow("Settings", "gearshape", enabled: true)
             }
             .padding(Space.s16)
             .frame(width: 250)
             .background(Palette.background)
             .overlay(alignment: .trailing) { Rectangle().fill(Palette.border).frame(width: 1) }
 
-            if page == "Files" { FilesPage(model: files) } else { internet }
+            if page == "Files" { FilesPage(model: files) } else if page == "Settings" { settings } else { internet }
         }
         .foregroundStyle(Palette.text)
         .environment(\.colorScheme, .light)
@@ -354,6 +339,104 @@ struct MainWindow: View {
             .background(Palette.background)
             .foregroundStyle(Palette.text)
             .environment(\.colorScheme, .light)
+        }
+    }
+
+    private func sidebarRow(_ name: String, _ icon: String, enabled: Bool) -> some View {
+        Button { page = name } label: {
+            HStack(spacing: Space.s12) {
+                Image(systemName: icon).font(.system(size: IconSize.md)).frame(width: IconSize.xl)
+                Text(name).font(.text(TextSize.body, page == name ? .semibold : .regular))
+                Spacer()
+                if !enabled {
+                    Text("Soon").font(.text(TextSize.caption, .medium))
+                        .padding(.horizontal, Space.s8).padding(.vertical, Space.s2)
+                        .background(Palette.fill, in: Capsule())
+                }
+            }
+            .foregroundStyle(enabled ? Palette.text : Palette.textTertiary)
+            .padding(.horizontal, Space.s12).frame(height: Control.lg)
+            .background(page == name ? Palette.fill : Color.clear, in: RoundedRectangle(cornerRadius: Radius.lg))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.waslRow)
+        .disabled(!enabled)
+        .accessibilityAddTraits(page == name ? .isSelected : [])
+    }
+
+    // Settings: the app's switches, grouped, plus what's installed.
+    private var settings: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s32) {
+                Text("Settings").font(.text(TextSize.display, .bold))
+
+                settingsSection("General") {
+                    settingsSwitch("Open Wasl when I log in",
+                                   "Wasl opens and waits for your phone, so you don't have to start it.",
+                                   isOn: openAtLogin)
+                    if loginNeedsApproval {
+                        Button("Allow Wasl in Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                            .buttonStyle(.wasl)
+                            .font(.text(TextSize.footnote, .semibold))
+                            .foregroundStyle(Palette.warning)
+                    }
+                    Divider()
+                    settingsSwitch("Play sounds",
+                                   "A short sound when the phone connects or disconnects.",
+                                   isOn: sounds)
+                }
+
+                settingsSection("Phone") {
+                    settingsSwitch("Turn on USB tethering for me",
+                                   adbPath == nil ? "Needs adb (Android Studio or Homebrew)."
+                                                  : "Switches the phone to USB tethering when you plug it in. Needs USB debugging.",
+                                   isOn: $autoTether)
+                        .disabled(adbPath == nil)
+                }
+
+                settingsSection("About") {
+                    settingsValue("Version", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–")
+                    Divider()
+                    settingsValue("Engine", status.on ? "Installed, runs at startup" : "Not installed")
+                    Divider()
+                    settingsValue("adb", adbPath ?? "Not found")
+                }
+            }
+            .frame(maxWidth: 640, alignment: .leading)
+            .padding(.horizontal, Space.s48).padding(.vertical, Space.s48)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Palette.background)
+    }
+
+    private func settingsSection<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            Text(title).font(.text(TextSize.footnote, .semibold)).foregroundStyle(Palette.textSecondary)
+                .padding(.horizontal, Space.s4)
+            VStack(alignment: .leading, spacing: Space.s12) { content() }
+                .padding(Space.s16)
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
+                .overlay(RoundedRectangle(cornerRadius: Radius.lg).stroke(Palette.border))
+        }
+    }
+
+    private func settingsSwitch(_ title: String, _ note: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: Space.s2) {
+                Text(title).font(.text(TextSize.body, .medium))
+                Text(note).font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(DrawnSwitch())
+    }
+
+    private func settingsValue(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).font(.text(TextSize.body, .medium))
+            Spacer()
+            Text(value).font(.text(TextSize.body)).foregroundStyle(Palette.textSecondary)
+                .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
         }
     }
 
@@ -385,31 +468,9 @@ struct MainWindow: View {
                     .buttonStyle(.wasl)
                     .padding(.top, Space.s12)
 
-                    Toggle(isOn: $autoTether) {
-                        Text("Turn on USB tethering on the phone for me")
-                            .font(.text(TextSize.body))
-                    }
-                    .toggleStyle(DrawnSwitch())
-                    .disabled(adbPath == nil)
-                    .padding(.top, Space.s8)
                     if needsApproval {
                         Text("On your phone, tap Allow on “Allow USB debugging?” and tick Always allow")
                             .font(.text(TextSize.footnote))
-                            .foregroundStyle(Palette.warning)
-                    }
-                    if adbPath == nil {
-                        Text("Needs adb (Android Studio or Homebrew)")
-                            .font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
-                    }
-
-                    Toggle(isOn: openAtLogin) {
-                        Text("Open Wasl when I log in").font(.text(TextSize.body))
-                    }
-                    .toggleStyle(DrawnSwitch())
-                    if loginNeedsApproval {
-                        Button("Allow Wasl in Login Items") { SMAppService.openSystemSettingsLoginItems() }
-                            .buttonStyle(.wasl)
-                            .font(.text(TextSize.footnote, .semibold))
                             .foregroundStyle(Palette.warning)
                     }
                 }
@@ -519,7 +580,7 @@ struct WaslApp: App {
     var body: some Scene {
         // Opening the app shows the panel as a small window; the menu bar icon stays too.
         Window("Wasl", id: "main") {
-            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, openAtLogin: $model.openAtLogin, loginNeedsApproval: model.loginNeedsApproval, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle)
+            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, openAtLogin: $model.openAtLogin, loginNeedsApproval: model.loginNeedsApproval, sounds: $model.sounds, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle)
                 .frame(minWidth: 900, minHeight: 600)
                 .onAppear {
                     // First launch: open at login by default, so Wasl is there waiting for the phone.
