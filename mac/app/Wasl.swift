@@ -3,6 +3,7 @@
 // status socket and installs/removes the daemon through the macOS admin prompt.
 import SwiftUI
 import Foundation
+import ServiceManagement
 
 let socketPath = "/var/run/wasl.sock"
 let plistPath = "/Library/LaunchDaemons/app.wasl.core.plist"
@@ -138,6 +139,16 @@ final class Model: ObservableObject {
     }
     private var timer: Timer?
     @Published var needsApproval = false
+    // Open at login: on by default (set once on first launch), then whatever the switch says.
+    @Published var openAtLogin = SMAppService.mainApp.status == .enabled {
+        didSet {
+            guard openAtLogin != (SMAppService.mainApp.status == .enabled) else { return }
+            do { try openAtLogin ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
+            catch { self.error = "Couldn't change Open at login: \(error.localizedDescription)" }
+            loginNeedsApproval = SMAppService.mainApp.status == .requiresApproval
+        }
+    }
+    @Published var loginNeedsApproval = SMAppService.mainApp.status == .requiresApproval
     @Published var tethering = false  // adb is switching the phone to USB tethering right now
     private var lastTry = Date.distantPast
     private var waitingSince: Date?
@@ -253,6 +264,8 @@ struct MainWindow: View {
     let status: Status
     var error = ""
     @Binding var autoTether: Bool
+    var openAtLogin: Binding<Bool> = .constant(true)
+    var loginNeedsApproval = false
     var needsApproval = false
     var showGuide = false
     let toggle: () -> Void
@@ -388,6 +401,17 @@ struct MainWindow: View {
                         Text("Needs adb (Android Studio or Homebrew)")
                             .font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
                     }
+
+                    Toggle(isOn: openAtLogin) {
+                        Text("Open Wasl when I log in").font(.text(TextSize.body))
+                    }
+                    .toggleStyle(DrawnSwitch())
+                    if loginNeedsApproval {
+                        Button("Allow Wasl in Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                            .buttonStyle(.wasl)
+                            .font(.text(TextSize.footnote, .semibold))
+                            .foregroundStyle(Palette.warning)
+                    }
                 }
                 Spacer()
                 // Usage as two white panels, the phone details as a quiet line under them.
@@ -495,9 +519,14 @@ struct WaslApp: App {
     var body: some Scene {
         // Opening the app shows the panel as a small window; the menu bar icon stays too.
         Window("Wasl", id: "main") {
-            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle)
+            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, openAtLogin: $model.openAtLogin, loginNeedsApproval: model.loginNeedsApproval, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle)
                 .frame(minWidth: 900, minHeight: 600)
                 .onAppear {
+                    // First launch: open at login by default, so Wasl is there waiting for the phone.
+                    if !UserDefaults.standard.bool(forKey: "loginItemSet") {
+                        UserDefaults.standard.set(true, forKey: "loginItemSet")
+                        model.openAtLogin = true
+                    }
                     // Wasl is light only: without this, Dark mode paints sheet frames and borders dark.
                     NSApp.appearance = NSAppearance(named: .aqua)
                     NSApp.setActivationPolicy(.regular)  // Dock icon while the window is open
