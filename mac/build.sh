@@ -46,5 +46,6 @@ cat > "$APP/Info.plist" <<'EOF'
 EOF
 
 # ponytail: ad-hoc signature, real Developer ID signing when we ship to others.
-codesign --force --deep --sign - build/Duodot.app
+# The hardened runtime stops other programs from loading code into the app or the engine.
+codesign --force --deep --options runtime --sign - build/Duodot.app
 echo "built mac/build/Duodot.app"
