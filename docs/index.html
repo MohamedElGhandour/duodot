@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duodot: your Android phone's internet on your Mac</title>
+<meta name="description" content="A free Mac app that puts your Mac online through your Android phone with a USB cable, and lets you browse the phone's files and photos.">
+<meta property="og:title" content="Duodot">
+<meta property="og:description" content="Your Android phone's internet on your Mac, over one USB cable.">
+<meta property="og:image" content="https://mohamedelghandour.github.io/duodot/images/screen-internet.png">
+<link rel="icon" href="images/icon.png">
+<style>
+  /* Colors and the 4-pt spacing grid follow mac/app/Tokens.swift. Text greys are darker for contrast. */
+  :root {
+    --text: #000; --muted: #5f5f5f; --surface: #f9f9f9; --fill: #f0f0f0; --border: #ebebeb;
+    --accent: #21b366; --radius: 12px;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--text); background: #fff; }
+  main, footer { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  a { color: inherit; text-underline-offset: 3px; }
+  a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  h1, h2, h3 { line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
+  h1 { font-size: clamp(38px, 7vw, 68px); letter-spacing: -.035em; }
+  h2 { font-size: clamp(27px, 4vw, 36px); margin-bottom: 32px; }
+  h3 { font-size: 18px; margin-bottom: 8px; }
+  p { text-wrap: pretty; }
+  .muted { color: var(--muted); }
+  section { padding: 80px 0; border-top: 1px solid var(--border); }
+
+  .hero { text-align: center; padding: 64px 0 80px; border: 0; }
+  .hero > img:first-child { width: 112px; height: 112px; }
+  .hero h1 { max-width: 15ch; margin: 16px auto 20px; }
+  .hero .lead { font-size: 20px; max-width: 34em; margin: 0 auto 32px; color: var(--muted); }
+  .button { display: inline-block; padding: 14px 32px; border-radius: 999px; background: #000; color: #fff; font-weight: 600; text-decoration: none; transition: opacity .12s; }
+  .button:hover { opacity: .78; }
+  .hero .muted { font-size: 14px; margin-top: 16px; }
+  .shot { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+  .hero .shot { margin-top: 64px; }
+
+  .features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 40px 48px; }
+
+  ol { list-style: none; padding: 0; counter-reset: step; max-width: 720px; }
+  ol > li { counter-increment: step; position: relative; padding: 0 0 32px 56px; }
+  ol > li:last-child { padding-bottom: 0; }
+  ol > li::before { content: counter(step); position: absolute; left: 0; top: -4px; width: 32px; height: 32px; border-radius: 50%; background: #000; color: #fff; font-size: 14px; font-weight: 600; display: grid; place-items: center; }
+  .note { margin-top: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); font-size: 15px; }
+
+  details { border-top: 1px solid var(--border); padding: 20px 0; max-width: 720px; }
+  details:last-child { border-bottom: 1px solid var(--border); }
+  summary { font-weight: 600; cursor: pointer; }
+  details p { margin-top: 12px; color: var(--muted); }
+
+  footer { padding-top: 32px; padding-bottom: 48px; font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 24px; }
+  footer span { margin-right: auto; }
+
+  @media (max-width: 640px) {
+    section { padding: 56px 0; }
+    .hero { padding: 40px 0 56px; }
+    .hero .shot { margin-top: 48px; }
+    .features { grid-template-columns: 1fr; gap: 32px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <img src="images/icon.png" alt="" width="112" height="112">
+    <h1>Your phone’s internet, on your Mac</h1>
+    <p class="lead">Macs can't use Android's USB tethering on their own. Duodot adds it: plug in the cable and every app on the Mac goes online through the phone.</p>
+    <a class="button" href="https://github.com/MohamedElGhandour/duodot/releases/latest/download/Duodot.zip">Download Duodot</a>
+    <p class="muted">Free and open source. For Macs with Apple silicon, macOS 14 or later.</p>
+    <img class="shot" src="images/screen-internet.png" width="2532" height="1720" alt="The Duodot window: Connected, with data used in this connection and this month.">
+  </section>
+
+  <section>
+    <h2>What it does</h2>
+    <div class="features">
+      <div><h3>Internet over the cable</h3><p class="muted">About 200 Mbit/s down and 16 ms ping, measured on a Galaxy S26 Ultra. Your speed depends on your phone and network.</p></div>
+      <div><h3>Phone first, Wi-Fi after</h3><p class="muted">While the phone is plugged in, the Mac uses it even with Wi-Fi on. Unplug it and the Mac goes back to Wi-Fi.</p></div>
+      <div><h3>Files and photos</h3><p class="muted">Browse the phone's folders, drag files both ways and look through its photos and videos. Needs USB debugging and adb.</p></div>
+      <div><h3>Data used</h3><p class="muted">See what this connection has used, and a total for every month.</p></div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Install it</h2>
+    <ol>
+      <li>
+        <h3>Move Duodot to Applications</h3>
+        <p class="muted">Open the downloaded zip, then drag Duodot into your Applications folder.</p>
+      </li>
+      <li>
+        <h3>Open it, and tell macOS it's OK</h3>
+        <p class="muted">Apple hasn't checked this app, so macOS blocks it the first time. If you want to go ahead, open <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</p>
+        <p class="note">Duodot is new and little tested, and part of it runs with admin rights. Only continue if you're comfortable with that. You can <a href="https://github.com/MohamedElGhandour/duodot">read the code</a> and build it yourself.</p>
+      </li>
+      <li>
+        <h3>Click Turn on</h3>
+        <p class="muted">Enter your Mac password. This installs the part that connects to the phone.</p>
+      </li>
+      <li>
+        <h3>Plug in the phone and turn on USB tethering</h3>
+        <p class="muted">On Samsung it's in <b>Settings → Connections → Mobile Hotspot and Tethering</b>.</p>
+      </li>
+      <li>
+        <h3>Click Allow this phone</h3>
+        <p class="muted">You do this once per phone, so an unknown USB device can't become your Mac's internet.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Questions</h2>
+    <details><summary>Do I need an app on the phone?</summary><p>No. Duodot uses the USB tethering that's already in Android.</p></details>
+    <details><summary>Do I need USB debugging?</summary><p>Not for the internet. It's only for turning on tethering automatically and for Files, and those also need adb on the Mac. <a href="https://github.com/MohamedElGhandour/duodot#usb-debugging-is-optional">How to use Duodot with or without it</a>.</p></details>
+    <details><summary>Will it work with my phone?</summary><p>It should work with Android phones that have USB tethering, but it has mainly been tested with a Galaxy S26 Ultra. If yours doesn't work, <a href="https://github.com/MohamedElGhandour/duodot/issues">open an issue</a>.</p></details>
+    <details><summary>Does it use my mobile data?</summary><p>Yes, when the phone is on mobile data. Some carriers limit tethering or charge for it.</p></details>
+    <details><summary>How do I remove it?</summary><p>Click Turn off and enter your password, quit Duodot, then move it to the Trash. Your list of allowed phones and usage totals stay in /Library/Application Support/Duodot, which you can delete.</p></details>
+  </section>
+</main>
+<footer>
+  <span>Duodot, MIT license</span>
+  <a href="https://github.com/MohamedElGhandour/duodot">Source code</a>
+  <a href="https://github.com/MohamedElGhandour/duodot/releases">All versions</a>
+</footer>
+</body>
+</html>

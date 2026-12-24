@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-1fb267?logo=apple&logoColor=white">
+  <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-1fb267?logo=apple&logoColor=white">
   <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-native-111111">
   <img alt="Rust engine" src="https://img.shields.io/badge/engine-Rust-b7410e?logo=rust&logoColor=white">
   <img alt="SwiftUI app" src="https://img.shields.io/badge/app-SwiftUI-0a84ff?logo=swift&logoColor=white">
@@ -85,7 +85,9 @@ flowchart LR
 
 ## Get started
 
-**You need:** a Mac with Apple Silicon (macOS 13 or later), an Android phone with USB tethering, a USB cable, the Rust toolchain and the Xcode command line tools. For auto-tethering and Files: USB debugging on the phone and `adb` ([Android platform tools](https://developer.android.com/tools/releases/platform-tools)).
+**Just want the app?** [Download the latest version](https://github.com/MohamedElGhandour/duodot/releases/latest/download/Duodot.zip) and follow the [install steps](https://mohamedelghandour.github.io/duodot/#install). To build it yourself:
+
+**You need:** a Mac with Apple Silicon (macOS 14 or later), an Android phone with USB tethering, a USB cable, the Rust toolchain and the Xcode command line tools. For auto-tethering and Files: USB debugging on the phone and `adb` ([Android platform tools](https://developer.android.com/tools/releases/platform-tools)).
 
 1. **Build** the app:
 
@@ -138,6 +140,8 @@ Android may also ask again after about a week without connecting. To stop that, 
 | [`mac/app`](mac/app) | Mac app (SwiftUI): window, menu bar, Files, Gallery, design tokens |
 | [`mac/icon`](mac/icon) | The app icon |
 | [`mac/build.sh`](mac/build.sh) | Builds `mac/build/Duodot.app` |
+| [`mac/release.sh`](mac/release.sh) | Builds the app and publishes it as a GitHub release |
+| [`docs`](docs) | The website and its images |
 
 ## Security
 

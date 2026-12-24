@@ -5,13 +5,15 @@ set -eu
 cd "$(dirname "$0")"
 
 scripts/check-tokens.sh
+export MACOSX_DEPLOYMENT_TARGET=14.0  # match LSMinimumSystemVersion, or it only opens on this Mac's macOS
+export RUSTFLAGS="--remap-path-prefix=$HOME=/build"  # keep the builder's home folder out of the app
 cargo build --release --manifest-path core/Cargo.toml
 
 APP=build/Duodot.app/Contents
 rm -rf build/Duodot.app
 mkdir -p "$APP/MacOS"
 
-swiftc -parse-as-library -O -o "$APP/MacOS/Duodot" app/*.swift
+swiftc -target arm64-apple-macos$MACOSX_DEPLOYMENT_TARGET -parse-as-library -O -o "$APP/MacOS/Duodot" app/*.swift
 # App icon: scale icon/icon.png to every size, then pack it.
 mkdir -p "$APP/Resources" build/icon
 SRC=icon/icon.png
@@ -37,7 +39,7 @@ cat > "$APP/Info.plist" <<'EOF'
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
 </dict>
 </plist>
