@@ -166,9 +166,10 @@ final class Model: ObservableObject {
     private var lastTry = Date.distantPast
     private var lastCheck = Date.distantPast
     private var waitingSince: Date?
-    // Backup: show how to turn on tethering by hand when Duodot can't do it.
+    // Opens the setup guide by itself when a new user is stuck. Usage means a phone connected before,
+    // so it's just unplugged: the link on the Internet page is enough.
     var showGuide: Bool {
-        guard status.on, !status.connected, status.device.isEmpty else { return false }  // phone found: no need
+        guard status.on, !status.connected, status.device.isEmpty, status.months.isEmpty else { return false }
         if !autoTether || adbPath == nil || needsApproval { return true }
         return Date().timeIntervalSince(waitingSince ?? Date()) > 15 // auto-start didn't work
     }
@@ -609,6 +610,7 @@ struct SetupGuide: View {
             .keyboardShortcut(.defaultAction)
         }
         .frame(width: 560)
+        .background(AllowQuit())
     }
 
     private func note(_ icon: String, _ title: String, _ detail: String) -> some View {
@@ -645,6 +647,15 @@ struct SetupGuide: View {
         .buttonStyle(.duodot)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
+}
+
+/// Lets the app quit while this sheet is open; macOS refuses by default.
+private struct AllowQuit: NSViewRepresentable {
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() { window?.preventsApplicationTerminationWhenModal = false }
+    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
 }
 
 /// Three drawn Samsung screens with what to tap.
