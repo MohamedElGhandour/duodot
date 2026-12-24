@@ -54,50 +54,79 @@ private func run(_ tool: String, _ args: [String]) -> Bool {
     return p.terminationStatus == 0
 }
 
-/// One row: adb is on this Mac, or a button that installs it.
+/// Gets adb once the user picks the full experience. If there's no internet yet, it waits until there is.
+@MainActor final class ADBSetup: ObservableObject {
+    static let shared = ADBSetup()
+    @Published var found = adbPath != nil
+    @Published var working = false
+    @Published var error = ""
+    private var wanted: Bool {
+        get { UserDefaults.standard.bool(forKey: "wantsADB") }
+        set { UserDefaults.standard.set(newValue, forKey: "wantsADB") }
+    }
+
+    /// The user asked for it: by picking the full experience, or with the button.
+    func start() {
+        wanted = true
+        get()
+    }
+
+    /// The Mac just came online through the phone: finish what the user asked for earlier.
+    func online() { if wanted { get() } }
+
+    private func get() {
+        found = adbPath != nil
+        guard !found, !working else { if found { wanted = false }; return }
+        working = true; error = ""
+        Task {
+            var message = ""
+            do { try await Task.detached { try await installADB() }.value }
+            catch where error is URLError || (error as NSError).domain == NSPOSIXErrorDomain {
+                message = "Couldn’t reach Google. Duodot tries again when your phone connects."
+            } catch { message = error.localizedDescription }
+            working = false; error = message; found = adbPath != nil
+            if found { wanted = false }
+        }
+    }
+}
+
+/// One row: adb is on this Mac, on its way, or a button to get it.
 struct ADBRow: View {
-    @State var found = adbPath != nil
-    @State private var installing = false
-    @State private var error = ""
+    @ObservedObject var setup = ADBSetup.shared
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s12) {
-            Image(systemName: found ? "checkmark.circle.fill" : "arrow.down.circle")
-                .font(.system(size: IconSize.md)).foregroundStyle(found ? Palette.accent : Palette.warning)
-                .frame(width: IconSize.xl).accessibilityHidden(true)
+            Group {
+                if setup.working { ProgressView().controlSize(.small) } else {
+                    Image(systemName: setup.found ? "checkmark.circle.fill" : "arrow.down.circle")
+                        .font(.system(size: IconSize.md)).foregroundStyle(setup.found ? Palette.accent : Palette.warning)
+                }
+            }
+            .frame(width: IconSize.xl).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.s2) {
-                Text(found ? "This Mac is ready" : "One thing for your Mac: adb").font(.text(TextSize.callout, .semibold))
-                if found {
-                    Text("adb, Google’s tool for USB debugging, is installed.")
-                        .font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary)
-                } else {
-                    Text("Google’s free tool that lets Duodot talk to the phone. 17 MB, [Google’s terms](https://developer.android.com/tools/releases/platform-tools) apply.")
-                        .font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary).tint(Palette.accent)
+                Text(setup.found ? "This Mac is ready" : setup.working ? "Getting Google’s phone tool…" : "One thing for your Mac: adb")
+                    .font(.text(TextSize.callout, .semibold))
+                Group {
+                    if setup.found { Text("adb, Google’s tool for USB debugging, is installed.") } else {
+                        Text("Google’s free tool that lets Duodot talk to the phone. 17 MB, [Google’s terms](https://developer.android.com/tools/releases/platform-tools) apply.")
+                    }
+                }
+                .font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary).tint(Palette.accent)
+                .fixedSize(horizontal: false, vertical: true)
+                if !setup.error.isEmpty {
+                    Text(setup.error).font(.text(TextSize.footnote)).foregroundStyle(Palette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if !error.isEmpty { Text(error).font(.text(TextSize.footnote)).foregroundStyle(Palette.danger) }
             }
             Spacer(minLength: 0)
-            if !found {
-                Button(action: install) {
-                    Text(installing ? "Installing…" : error.isEmpty ? "Install" : "Try again")
+            if !setup.found && !setup.working {
+                Button(action: setup.start) {
+                    Text(setup.error.isEmpty ? "Install" : "Try again")
                         .font(.text(TextSize.footnote, .semibold))
                         .padding(.horizontal, Space.s16).frame(height: Control.sm)
-                        .foregroundStyle(Palette.background)
-                        .background(installing ? Palette.idle : Palette.text, in: Capsule())
+                        .foregroundStyle(Palette.background).background(Palette.text, in: Capsule())
                 }
-                .buttonStyle(.duodot).disabled(installing)
-            }
-        }
-    }
-
-    private func install() {
-        installing = true; error = ""
-        Task.detached {
-            var message = ""
-            do { try await installADB() } catch { message = error.localizedDescription }
-            await MainActor.run { [message] in
-                installing = false; error = message; found = adbPath != nil
+                .buttonStyle(.duodot)
             }
         }
     }

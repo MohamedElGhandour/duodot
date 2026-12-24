@@ -183,6 +183,13 @@ final class Model: ObservableObject {
         let was = status.connected
         status = readStatus()
         status.connecting = status.on && !status.connected && status.blocked.isEmpty && (!status.device.isEmpty || tethering)
+        // Just came online: get adb if the user asked for it while there was no internet.
+        if status.connected, !was {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))  // let the routes and DNS settle
+                ADBSetup.shared.online()
+            }
+        }
         // Sound when the link changes (not on the first read at launch).
         if loaded, sounds, was != status.connected { NSSound(named: status.connected ? "Glass" : "Funk")?.play() }
         loaded = true
@@ -560,31 +567,37 @@ struct MainWindow: View {
 
 /// How to set up the phone: USB debugging for everything, or just tethering for the internet.
 struct SetupGuide: View {
-    @State var full = true
-    var hasADB = adbPath != nil
+    /// Nothing is picked until adb is on this Mac: picking the full experience downloads it.
+    @State var full: Bool? = adbPath != nil ? true : nil
+    @ObservedObject var adb = ADBSetup.shared
     let done: () -> Void
 
     var body: some View {
         VStack(spacing: Space.s24) {
             Text("Set up your phone").font(.text(TextSize.title, .bold))
             HStack(spacing: Space.s12) {
-                choice("Full experience", "Internet and Files. Connects by itself.", badge: "Recommended", on: full) { full = true }
-                choice("Internet only", "You turn on USB tethering yourself.", badge: nil, on: !full) { full = false }
+                choice("Full experience", "Internet and Files. Connects by itself.", badge: "Recommended", on: full == true) { full = true; adb.start() }
+                choice("Internet only", "You turn on USB tethering yourself.", badge: nil, on: full == false) { full = false }
             }
-            PhoneSteps(steps: full ? PhoneSteps.debugging : PhoneSteps.tethering)
-            VStack(alignment: .leading, spacing: Space.s12) {
-                if full {
-                    ADBRow(found: hasADB)
-                    note("lock.shield", "Only allow your own Mac", "USB debugging gives a computer a lot of control over the phone.")
-                    note("hand.raised", "Can’t turn it on?", "Samsung’s Auto Blocker may be blocking it. It’s in Settings → Security and privacy.")
-                } else {
-                    note("folder", "Files won’t work this way", "You can switch to the full experience whenever you like.")
-                    note("bolt", "Skip these steps next time", "Developer options → Default USB configuration → USB tethering.")
+            if let full {
+                PhoneSteps(steps: full ? PhoneSteps.debugging : PhoneSteps.tethering)
+                VStack(alignment: .leading, spacing: Space.s12) {
+                    if full {
+                        ADBRow(setup: adb)
+                        note("lock.shield", "Only allow your own Mac", "USB debugging gives a computer a lot of control over the phone.")
+                        note("hand.raised", "Can’t turn it on?", "Samsung’s Auto Blocker may be blocking it. It’s in Settings → Security and privacy.")
+                    } else {
+                        note("folder", "Files won’t work this way", "You can switch to the full experience whenever you like.")
+                        note("bolt", "Skip these steps next time", "Developer options → Default USB configuration → USB tethering.")
+                    }
                 }
+                .padding(Space.s16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
+            } else {
+                Text(adb.found ? "Pick one to see the steps." : "Pick one to see the steps. The full experience also downloads adb, a 17 MB tool from Google.")
+                    .font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary)
             }
-            .padding(Space.s16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
             Button(action: done) {
                 Text("Done")
                     .font(.text(TextSize.body, .semibold))
