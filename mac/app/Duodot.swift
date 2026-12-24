@@ -124,16 +124,22 @@ func adb(_ args: [String]) -> String {
     return String(decoding: data, as: UTF8.self)
 }
 
+/// Phones adb can see, with their state ("device" = approved, "unauthorized"). Android emulators are left out.
+func adbPhones() -> [(serial: String, state: String)] {
+    adb(["devices"]).split(separator: "\n").dropFirst().compactMap { line in
+        let cols = line.split(separator: "\t")
+        guard cols.count == 2, !cols[0].hasPrefix("emulator-") else { return nil }
+        return (String(cols[0]), String(cols[1]))
+    }
+}
+
 // Turns on USB tethering on every authorized phone that has it off.
 // Returns true if a phone is plugged in but hasn't approved this Mac for USB debugging.
 func startTethering() -> Bool {
     var needsApproval = false
-    for line in adb(["devices"]).split(separator: "\n").dropFirst() {
-        let cols = line.split(separator: "\t")
-        guard cols.count == 2 else { continue }
-        if cols[1] == "unauthorized" { needsApproval = true; continue }
-        guard cols[1] == "device" else { continue }
-        let serial = String(cols[0])
+    for (serial, state) in adbPhones() {
+        if state == "unauthorized" { needsApproval = true; continue }
+        guard state == "device" else { continue }
         if adb(["-s", serial, "shell", "svc usb getFunctions"]).contains("rndis") { continue }
         adb(["-s", serial, "shell", "svc usb setFunctions rndis"])
     }
@@ -162,7 +168,10 @@ final class Model: ObservableObject {
     }
     @Published var loginNeedsApproval = SMAppService.mainApp.status == .requiresApproval
     @Published var tethering = false  // adb is switching the phone to USB tethering right now
+    /// Online, but without USB debugging: worth a hint, because Files won't work.
+    @Published var debuggingOff = false
     private var lastTry = Date.distantPast
+    private var lastCheck = Date.distantPast
     private var waitingSince: Date?
     // Backup: show how to turn on tethering by hand when Duodot can't do it.
     var showGuide: Bool {
@@ -188,6 +197,14 @@ final class Model: ObservableObject {
         // that refuses (or a user who just turned it off) isn't hammered.
         if status.connected || !status.on { needsApproval = false; waitingSince = nil }
         else if waitingSince == nil { waitingSince = Date() }
+        if !status.connected { debuggingOff = false }
+        else if Date().timeIntervalSince(lastCheck) > 10, !UserDefaults.standard.bool(forKey: "debuggingHintClosed") {
+            lastCheck = Date()
+            adbQueue.async {
+                let off = !adbPhones().contains { $0.state == "device" }
+                DispatchQueue.main.async { self.debuggingOff = off && self.status.connected }
+            }
+        }
         guard autoTether, adbPath != nil, status.on, !status.connected, status.blocked.isEmpty,
               Date().timeIntervalSince(lastTry) > 10 else { return }
         lastTry = Date()
@@ -296,9 +313,11 @@ struct MainWindow: View {
     var sounds: Binding<Bool> = .constant(true)
     var needsApproval = false
     var showGuide = false
+    var debuggingOff = false
     let toggle: () -> Void
     var allow: () -> Void = {}
     @State private var guideOpen = false
+    @AppStorage("debuggingHintClosed") private var hintClosed = false
     @AppStorage("page") private var page = "Internet"  // reopens where you left off
     @StateObject private var files = FilesModel()
 
@@ -337,7 +356,7 @@ struct MainWindow: View {
             .background(Palette.background)
             .overlay(alignment: .trailing) { Rectangle().fill(Palette.border).frame(width: 1) }
 
-            if page == "Files" { FilesPage(model: files) } else if page == "Settings" { settings } else { internet }
+            if page == "Files" { FilesPage(model: files, online: status.connected) { guideOpen = true } } else if page == "Settings" { settings } else { internet }
         }
         .foregroundStyle(Palette.text)
         .environment(\.colorScheme, .light)
@@ -346,18 +365,7 @@ struct MainWindow: View {
         .onChange(of: page) { _, now in if now != "Files" { files.lock() } }  // leaving Files locks it
         .onAppear { guideOpen = showGuide }
         .sheet(isPresented: $guideOpen) {
-            VStack(spacing: Space.s24) {
-                TetherGuide()
-                Button { guideOpen = false } label: {
-                    Text("Done")
-                        .font(.text(TextSize.body, .semibold))
-                        .frame(width: 160, height: Control.lg)
-                        .foregroundStyle(Palette.background)
-                        .background(Palette.text, in: Capsule())
-                }
-                .buttonStyle(.duodot)
-                .keyboardShortcut(.defaultAction)
-            }
+            SetupGuide(full: adbPath != nil || status.connected || page != "Internet") { guideOpen = false }
             .padding(Space.s32)
             .background(Palette.background)
             .foregroundStyle(Palette.text)
@@ -415,6 +423,10 @@ struct MainWindow: View {
                                                   : "Switches the phone to USB tethering when you plug it in. Needs USB debugging.",
                                    isOn: $autoTether)
                         .disabled(adbPath == nil)
+                    Button("How to turn on USB debugging") { guideOpen = true }
+                        .buttonStyle(.duodot)
+                        .font(.text(TextSize.footnote, .semibold))
+                        .foregroundStyle(Palette.accent)
                 }
 
                 settingsSection("About") {
@@ -470,8 +482,8 @@ struct MainWindow: View {
                     StatusMark(connected: status.connected, connecting: status.connecting, compact: false)
                     Text(title).font(.text(TextSize.display, .bold)).padding(.top, Space.s8)
                     Text(detail).font(.text(TextSize.subhead)).foregroundStyle(Palette.textSecondary)
-                    if showGuide {
-                        Button("Show me how") { guideOpen = true }
+                    if status.on && !status.connected && status.device.isEmpty && status.blocked.isEmpty {
+                        Button("First time? Set up your phone") { guideOpen = true }
                             .buttonStyle(.duodot)
                             .font(.text(TextSize.body, .semibold))
                             .foregroundStyle(Palette.accent)
@@ -507,6 +519,7 @@ struct MainWindow: View {
                             .font(.text(TextSize.footnote))
                             .foregroundStyle(Palette.warning)
                     }
+                    if debuggingOff && !hintClosed { debuggingHint }
                 }
                 Spacer()
                 // Usage as two white panels, the phone details as a quiet line under them.
@@ -535,61 +548,146 @@ struct MainWindow: View {
             .background(Palette.background)
     }
 
+    /// Online without USB debugging: say what they're missing, once.
+    private var debuggingHint: some View {
+        HStack(spacing: Space.s8) {
+            Image(systemName: "folder").foregroundStyle(Palette.accent).accessibilityHidden(true)
+            Text("Turn on USB debugging to use Files too")
+            Button("Show me how") { guideOpen = true }
+                .buttonStyle(.duodot).fontWeight(.semibold).foregroundStyle(Palette.accent)
+            Button { hintClosed = true } label: {
+                Image(systemName: "xmark").foregroundStyle(Palette.textTertiary).contentShape(Rectangle())
+            }
+            .buttonStyle(.duodot).accessibilityLabel("Don't show this again")
+        }
+        .font(.text(TextSize.footnote))
+        .padding(.horizontal, Space.s16).frame(height: Control.md)
+        .background(Palette.accentSoft, in: Capsule())
+    }
 }
 
-// Backup when Duodot can't switch the phone itself: three drawn Samsung settings screens.
-struct TetherGuide: View {
-    private let steps: [(String, String, [String], Int)] = [
-        ("Open Settings, tap Connections", "Settings",
-         ["Connections", "Connected devices", "Display", "Battery"], 0),
-        ("Tap Mobile Hotspot and Tethering", "Connections",
-         ["Wi-Fi", "Bluetooth", "Mobile networks", "Mobile Hotspot and Tethering"], 3),
-        ("Turn on USB tethering", "Mobile Hotspot and Tethering",
-         ["Mobile Hotspot", "Bluetooth tethering", "USB tethering"], 2),
-    ]
-    
+/// How to set up the phone: USB debugging for everything, or just tethering for the internet.
+struct SetupGuide: View {
+    @State var full = adbPath != nil  // without adb on the Mac, only the internet can work
+    var hasADB = adbPath != nil
+    let done: () -> Void
+
     var body: some View {
-        VStack(spacing: Space.s16) {
-            Text("Turn on USB tethering on your phone").font(.text(TextSize.subhead, .semibold))
-            HStack(alignment: .top, spacing: Space.s24) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-                    VStack(spacing: Space.s12) {
-                        phone(title: step.1, rows: step.2, highlight: step.3, isToggle: i == 2)
-                        HStack(alignment: .top, spacing: Space.s8) {
-                            Text("\(i + 1)").font(.text(TextSize.footnote, .bold)).foregroundStyle(Palette.background)
-                                .frame(width: IconSize.lg, height: IconSize.lg).background(Palette.text, in: Circle())
-                            Text(step.0).font(.text(TextSize.callout)).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(width: 170, alignment: .leading)
+        VStack(spacing: Space.s24) {
+            Text("Set up your phone").font(.text(TextSize.title, .bold))
+            HStack(spacing: Space.s12) {
+                choice("Full experience", "Internet and Files. Connects by itself.", badge: "Recommended", on: full) { full = true }
+                choice("Internet only", "You turn on USB tethering yourself.", badge: nil, on: !full) { full = false }
+            }
+            PhoneSteps(steps: full ? PhoneSteps.debugging : PhoneSteps.tethering)
+            VStack(spacing: Space.s4) {
+                if full && !hasADB {
+                    Text("This Mac also needs adb. Install Android Studio, or Homebrew’s android-platform-tools.")
+                        .foregroundStyle(Palette.warning)
+                }
+                Text(full ? "You do this once. USB debugging gives a computer a lot of control, so only allow your own Mac."
+                          : "Files won’t work this way. You can turn on USB debugging later.")
+                Text(full ? "Is the switch grey on a Samsung? Auto Blocker, under Security and privacy, is blocking it."
+                          : "Tip: Developer options → Default USB configuration → USB tethering makes it automatic.")
+            }
+            .font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary)
+            Button(action: done) {
+                Text("Done")
+                    .font(.text(TextSize.body, .semibold))
+                    .frame(width: 160, height: Control.lg)
+                    .foregroundStyle(Palette.background)
+                    .background(Palette.text, in: Capsule())
+            }
+            .buttonStyle(.duodot)
+            .keyboardShortcut(.defaultAction)
+        }
+        .frame(width: 560)
+    }
+
+    private func choice(_ title: String, _ detail: String, badge: String?, on: Bool, _ pick: @escaping () -> Void) -> some View {
+        Button(action: pick) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                HStack(spacing: Space.s8) {
+                    Text(title).font(.text(TextSize.body, .semibold))
+                    if let badge {
+                        Text(badge).font(.text(TextSize.caption, .semibold)).foregroundStyle(Palette.accent)
+                            .padding(.horizontal, Space.s8).padding(.vertical, Space.s2)
+                            .background(Palette.accentSoft, in: Capsule())
                     }
                 }
+                Text(detail).font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary)
             }
-            Text("Tip: make it automatic in Developer options → Default USB configuration → USB tethering")
-                .font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Space.s16)
+            .background(on ? Palette.background : Palette.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).stroke(on ? Palette.accent : Palette.border, lineWidth: on ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.duodot)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Three drawn Samsung screens with what to tap.
+struct PhoneSteps: View {
+    struct Step { let text, title: String; let rows: [String]; let tap: Set<Int>; var switches = false }
+    let steps: [Step]
+
+    static let debugging = [
+        Step(text: "Settings → About phone → Software information. Tap Build number 7 times", title: "Software information",
+             rows: ["One UI version", "Android version", "Build number"], tap: [2]),
+        Step(text: "Back in Settings, open Developer options and turn on USB debugging", title: "Developer options",
+             rows: ["Stay awake", "USB debugging", "Wireless debugging"], tap: [1], switches: true),
+        Step(text: "Plug the phone into the Mac. Tick Always allow, then tap Allow", title: "Allow USB debugging?",
+             rows: ["Always allow from this computer", "Cancel", "Allow"], tap: [0, 2]),
+    ]
+    static let tethering = [
+        Step(text: "Open Settings, tap Connections", title: "Settings",
+             rows: ["Connections", "Connected devices", "Display", "Battery"], tap: [0]),
+        Step(text: "Tap Mobile Hotspot and Tethering", title: "Connections",
+             rows: ["Wi-Fi", "Bluetooth", "Mobile networks", "Mobile Hotspot and Tethering"], tap: [3]),
+        Step(text: "Turn on USB tethering", title: "Mobile Hotspot and Tethering",
+             rows: ["Mobile Hotspot", "Bluetooth tethering", "USB tethering"], tap: [2], switches: true),
+    ]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Space.s24) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                VStack(spacing: Space.s12) {
+                    phone(step)
+                    HStack(alignment: .top, spacing: Space.s8) {
+                        Text("\(i + 1)").font(.text(TextSize.footnote, .bold)).foregroundStyle(Palette.background)
+                            .frame(width: IconSize.lg, height: IconSize.lg).background(Palette.text, in: Circle())
+                        Text(step.text).font(.text(TextSize.callout)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(width: 170, alignment: .leading)
+                }
+            }
         }
     }
 
     // Drawn phone screen: illustration geometry (frame, notch, mini switch) is not on the scale.
-    private func phone(title: String, rows: [String], highlight: Int, isToggle: Bool) -> some View {
+    private func phone(_ step: Step) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Capsule().fill(Palette.borderStrong).frame(width: 36, height: 5)
                 .frame(maxWidth: .infinity).padding(.top, Space.s8)
-            Text(title).font(.text(TextSize.callout, .bold)).lineLimit(2)
+            Text(step.title).font(.text(TextSize.callout, .bold)).lineLimit(2)
                 .padding(.horizontal, Space.s12).padding(.top, Space.s12).padding(.bottom, Space.s8)
-            ForEach(Array(rows.enumerated()), id: \.offset) { j, row in
+            ForEach(Array(step.rows.enumerated()), id: \.offset) { j, row in
+                let tap = step.tap.contains(j)
                 HStack(spacing: Space.s8) {
-                    Text(row).font(.text(TextSize.caption, j == highlight ? .semibold : .regular))
+                    Text(row).font(.text(TextSize.caption, tap ? .semibold : .regular))
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    if isToggle {
-                        SwitchShape(on: j == highlight, width: 26, height: 15)
+                    if step.switches {
+                        SwitchShape(on: tap, width: 26, height: 15)
                     }
                 }
                 .padding(.horizontal, Space.s12).padding(.vertical, Space.s8)
-                .background(j == highlight ? Palette.accentSoft : Color.clear,
+                .background(tap ? Palette.accentSoft : Color.clear,
                             in: RoundedRectangle(cornerRadius: Radius.md))
                 .overlay(RoundedRectangle(cornerRadius: Radius.md)
-                    .stroke(j == highlight ? Palette.accent : Color.clear, lineWidth: 1.5))
+                    .stroke(tap ? Palette.accent : Color.clear, lineWidth: 1.5))
                 .padding(.horizontal, Space.s8)
             }
             Spacer(minLength: 0)
@@ -608,8 +706,8 @@ struct DuodotApp: App {
     var body: some Scene {
         // Opening the app shows the panel as a small window; the menu bar icon stays too.
         Window("Duodot", id: "main") {
-            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, openAtLogin: $model.openAtLogin, loginNeedsApproval: model.loginNeedsApproval, sounds: $model.sounds, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle, allow: model.allow)
-                .frame(minWidth: 900, minHeight: 600)
+            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, openAtLogin: $model.openAtLogin, loginNeedsApproval: model.loginNeedsApproval, sounds: $model.sounds, needsApproval: model.needsApproval, showGuide: model.showGuide, debuggingOff: model.debuggingOff, toggle: model.toggle, allow: model.allow)
+                .frame(minWidth: 900, minHeight: 660)
                 .onAppear {
                     // First launch: open at login by default, so Duodot is there waiting for the phone.
                     if !UserDefaults.standard.bool(forKey: "loginItemSet") {
@@ -830,9 +928,9 @@ struct MonthPanel: View {
             .frame(height: IconSize.xl)
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: Space.s8) {
-                    Text(bytes(m.down + m.up)).font(.text(TextSize.display, .bold))
+                    Text(bytes(m.down + m.up)).font(.text(TextSize.display, .bold)).lineLimit(1).minimumScaleFactor(0.6)
                         .accessibilityLabel("\(bytes(m.down + m.up)) used")
-                    Text("↓ \(bytes(m.down))   ↑ \(bytes(m.up))")
+                    Text("↓ \(bytes(m.down))   ↑ \(bytes(m.up))").lineLimit(1).minimumScaleFactor(0.6)
                         .font(.text(TextSize.footnote)).foregroundStyle(Palette.textTertiary)
                         .accessibilityLabel("\(bytes(m.down)) downloaded, \(bytes(m.up)) uploaded")
                 }

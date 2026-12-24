@@ -38,11 +38,9 @@ enum PhoneState { case ready(String), none, unauthorized, noADB }
 func phoneState() -> PhoneState {
     guard adbPath != nil else { return .noADB }
     var unauthorized = false
-    for line in adb(["devices"]).split(separator: "\n").dropFirst() {
-        let cols = line.split(separator: "\t")
-        guard cols.count == 2 else { continue }
-        if cols[1] == "device" { return .ready(String(cols[0])) }
-        if cols[1] == "unauthorized" { unauthorized = true }
+    for (serial, state) in adbPhones() {
+        if state == "device" { return .ready(serial) }
+        if state == "unauthorized" { unauthorized = true }
     }
     return unauthorized ? .unauthorized : .none
 }
@@ -214,6 +212,8 @@ final class FilesModel: ObservableObject {
 
 struct FilesPage: View {
     @ObservedObject var model: FilesModel
+    var online = false  // the phone is plugged in and tethering
+    var showGuide: () -> Void = {}
     @State private var selection: PhoneFile.ID?
     @State private var dropping = false
     @AppStorage("folderGrid") private var asGrid = false  // Folders as list rows or a grid of tiles
@@ -252,8 +252,9 @@ struct FilesPage: View {
             case .unauthorized: message("lock.iphone", "Allow this Mac on your phone",
                                         "Tap Allow on “Allow USB debugging?” and tick Always allow")
             case .noADB: message("wrench.and.screwdriver", "Needs adb", "Install Android Studio or Homebrew’s android-platform-tools")
-            case .none: message("cable.connector", model.loading ? "Looking for your phone…" : "Plug in your phone",
-                                "Files move over the same cable as the internet")
+            case .none: message("cable.connector", model.loading ? "Looking for your phone…" : online ? "Turn on USB debugging" : "Plug in your phone",
+                                model.loading ? "Files use the same cable as the internet"
+                                    : online ? "Your internet works without it, but Files needs it" : "Files needs USB debugging turned on")
             }
             if !model.transfers.isEmpty { transfers }
         }
@@ -467,8 +468,12 @@ struct FilesPage: View {
             Image(systemName: symbol).font(.system(size: Hero.stateGlyph)).foregroundStyle(Palette.idle)
             Text(title).font(.text(TextSize.title, .semibold))
             Text(detail).font(.text(TextSize.body)).foregroundStyle(Palette.textSecondary)
-            Button("Try again") { model.reload() }.buttonStyle(.duodot)
-                .font(.text(TextSize.body, .semibold)).foregroundStyle(Palette.accent).padding(.top, Space.s8)
+            HStack(spacing: Space.s24) {
+                Button("Show me how", action: showGuide)
+                Button("Try again") { model.reload() }
+            }
+            .buttonStyle(.duodot)
+            .font(.text(TextSize.body, .semibold)).foregroundStyle(Palette.accent).padding(.top, Space.s8)
             Spacer()
         }
         .frame(maxWidth: .infinity)
