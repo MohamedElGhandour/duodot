@@ -25,6 +25,7 @@ pub struct DeviceInfo {
     pub product_id: u16,
     pub manufacturer: Option<String>,
     pub product: Option<String>,
+    pub serial: Option<String>,
 }
 
 impl DeviceInfo {

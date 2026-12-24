@@ -40,7 +40,12 @@ impl Dns {
         servers: &[Ipv4Addr],
         domain: Option<&str>,
     ) -> Result<Self> {
-        let Some(store) = SCDynamicStoreBuilder::new("duodot").build() else {
+        // Session keys: macOS deletes them when this process ends, however it
+        // ends, so a crash can't leave the Mac on a resolver that is gone.
+        let Some(store) = SCDynamicStoreBuilder::new("duodot")
+            .session_keys(true)
+            .build()
+        else {
             bail!("could not open SCDynamicStore (is the daemon running as root?)");
         };
 

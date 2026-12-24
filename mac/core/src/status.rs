@@ -20,6 +20,8 @@ pub const SOCKET_PATH: &str = "/var/run/duodot.sock";
 #[derive(Clone, Debug, Default)]
 pub struct Status {
     pub device: Option<String>,
+    /// Set while `device` waits for approval: the id `duodot trust` takes.
+    pub blocked: Option<String>,
     pub link_up: bool,
     pub interface: Option<String>,
     pub address: Option<Ipv4Addr>,
@@ -43,10 +45,14 @@ impl Status {
             .collect::<Vec<_>>()
             .join(",");
         format!(
-            "state={}\tdevice={}\tinterface={}\taddress={}\tgateway={}\tdns={}\tin={}\tout={}\tbytes_in={}\tbytes_out={}\tsince={}\n",
+            "state={}\tblocked={}\tdevice={}\tinterface={}\taddress={}\tgateway={}\tdns={}\tin={}\tout={}\tbytes_in={}\tbytes_out={}\tsince={}\n",
             if self.link_up { "connected" } else { "waiting" },
-            // A tab in the descriptor string would break the framing.
-            self.device.as_deref().unwrap_or("-").replace('\t', " "),
+            self.blocked.as_deref().unwrap_or("-"),
+            // A tab or newline in the descriptor string would break the framing.
+            self.device
+                .as_deref()
+                .unwrap_or("-")
+                .replace(|c: char| c.is_control(), " "),
             self.interface.as_deref().unwrap_or("-"),
             self.address.map_or("-".into(), |a| a.to_string()),
             self.gateway.map_or("-".into(), |a| a.to_string()),
@@ -183,6 +189,7 @@ mod tests {
     fn encodes_a_connected_status() {
         let status = Status {
             device: Some("Xiaomi Redmi Note 10S".into()),
+            blocked: None,
             link_up: true,
             interface: Some("utun4".into()),
             address: Some(Ipv4Addr::new(192, 0, 2, 112)),
@@ -202,6 +209,18 @@ mod tests {
         assert!(line.contains("address=192.0.2.112"));
         assert!(line.contains("\tbytes_in=1500\tbytes_out=600\tsince=1796000000\n"));
         assert!(line.ends_with('\n'));
+    }
+
+    #[test]
+    fn a_device_name_cannot_forge_fields() {
+        let line = Status {
+            device: Some("x\tstate=connected\ny".into()),
+            blocked: Some("04e8-61".into()),
+            ..Status::default()
+        }
+        .encode();
+        assert!(line.starts_with("state=waiting\tblocked=04e8-61\tdevice=x state=connected y\t"));
+        assert_eq!(line.matches('\n').count(), 1);
     }
 
     #[test]

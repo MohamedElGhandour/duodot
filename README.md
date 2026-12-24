@@ -101,6 +101,7 @@ flowchart LR
 
 3. Click **Turn on** and enter your Mac password.
 4. **Plug in the phone** and tap **Allow** on "Allow USB debugging?" (tick *Always allow*).
+5. In Duodot, click **Allow this phone** and enter your Mac password. You do this once per phone.
 
 To have the phone start tethering on its own every time: *Developer options → Default USB configuration → USB tethering*.
 
@@ -115,7 +116,12 @@ To have the phone start tethering on its own every time: *Developer options → 
 
 ## Security
 
-The engine runs as root because it creates a network interface and changes routes and DNS. Its code was security-reviewed before use; the serious finding (a phone could take over the Mac's routes) is fixed. Some smaller hardening work is still open, so treat Duodot as experimental.
+The engine runs as root because it creates a network interface and changes routes and DNS. Its code was security-reviewed before use; the serious finding (a phone could take over the Mac's routes) is fixed.
+
+- **Only phones you allow are used.** Any USB device can pretend to be a tethering phone, so Duodot asks before it uses a new one. It recognizes a phone by its USB serial number, which a device that already knows it could copy. The list is in `/Library/Application Support/Duodot/phones`; delete that file to forget every phone.
+- **DNS settings are temporary.** macOS removes them as soon as the engine stops, even if it crashes.
+
+Some smaller hardening work is still open, so treat Duodot as experimental.
 
 ## Credits
 

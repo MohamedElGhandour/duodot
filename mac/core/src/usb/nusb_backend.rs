@@ -108,6 +108,7 @@ fn device_info(raw: &nusb::DeviceInfo) -> DeviceInfo {
         product_id: raw.product_id(),
         manufacturer: raw.manufacturer_string().map(str::to_owned),
         product: raw.product_string().map(str::to_owned),
+        serial: raw.serial_number().map(str::to_owned),
     }
 }
 
