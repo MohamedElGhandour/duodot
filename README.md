@@ -44,7 +44,7 @@ That's it: every app on the Mac, games included, now goes online through the pho
 - **Like USB tethering on Windows.** Android tethers with RNDIS, which macOS has no driver for. Duodot adds the missing driver in userspace: no kernel extension, no changes to macOS security settings, no app on the phone.
 - **Fast enough for games.** Connects in under half a second. Measured on a Galaxy S26 Ultra: about **16 ms** ping and **200 Mbit/s** download. TCP, UDP and DNS all go through it.
 - **Phone first.** While the phone is connected it's the Mac's main route, even with Wi-Fi on. Unplug it and the Mac goes back to Wi-Fi by itself.
-- **Turns tethering on for you.** With USB debugging on and the Mac approved, Duodot switches the phone to USB tethering whenever you plug it in. The switch for this is on the Internet page.
+- **Turns tethering on for you.** With USB debugging on and the Mac approved, Duodot switches the phone to USB tethering whenever you plug it in. The switch for this is in Settings. USB debugging is [optional](#usb-debugging-is-optional).
 - **Shows you how when it can't.** If the phone hasn't approved the Mac, a window opens with the three screens to tap on a Samsung phone. **Show me how** opens it again.
 
 ### Usage
@@ -100,10 +100,35 @@ flowchart LR
    ```
 
 3. Click **Turn on** and enter your Mac password.
-4. **Plug in the phone** and tap **Allow** on "Allow USB debugging?" (tick *Always allow*).
+4. **Plug in the phone.** If USB debugging is on, tick **Always allow from this computer** and tap **Allow**. If it's off, turn on USB tethering on the phone.
 5. In Duodot, click **Allow this phone** and enter your Mac password. You do this once per phone.
 
-To have the phone start tethering on its own every time: *Developer options → Default USB configuration → USB tethering*.
+## USB debugging is optional
+
+The internet connection doesn't need USB debugging. Duodot uses it, through `adb`, for two extras: turning on USB tethering for you, and the Files page.
+
+| | With USB debugging | Without it |
+|---|---|---|
+| Internet through the phone | Yes | Yes |
+| Files and photos | Yes | No |
+| Turning on tethering | Duodot does it | The phone does it, or you do |
+
+USB debugging gives an approved computer a lot of control over the phone, so only allow it on your own Mac.
+
+### Use Duodot without USB debugging
+
+1. On the phone, open **Settings → Developer options** and turn off **USB debugging**. Keep Developer options itself on. (Can't see it? Tap **Build number** seven times; it's under **About phone**, on Samsung in **Software information**.)
+2. Still in Developer options, tap **Default USB configuration** and choose **USB tethering**.
+3. In Duodot, open **Settings** and turn off **Turn on USB tethering for me**.
+4. Unplug the cable, unlock the phone and plug it back in.
+
+Tethering should now start when you plug in. Many phones apply this setting only while unlocked, and some ignore it. If yours does, turn on USB tethering by hand each time; on Samsung it's in **Settings → Connections → Mobile Hotspot and Tethering**.
+
+### "Allow USB debugging?" keeps appearing
+
+Tick **Always allow from this computer** before you tap **Allow**. Without the tick, the approval covers one connection only. Switching to tethering reconnects the phone, so it can ask a second time.
+
+Android may also ask again after about a week without connecting. To stop that, turn on **Disable adb authorization timeout** in Developer options.
 
 ## Project layout
 
