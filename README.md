@@ -6,6 +6,8 @@
   Use the phone's internet on the Mac, browse its files and photos, and see how much data you use.
 </p>
 
+<p align="center"><a href="https://mohamedelghandour.github.io/duodot/"><b>Website and download</b></a></p>
+
 <p align="center">
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-1fb267?logo=apple&logoColor=white">
   <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-native-111111">
