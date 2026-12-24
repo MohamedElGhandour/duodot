@@ -269,11 +269,17 @@ mod tests {
 
     #[test]
     fn the_folders_we_install_into_are_accepted() {
+        // A fresh Mac has no PrivilegedHelperTools yet, and only root can create it.
         for dir in [
+            "/Library",
             "/Library/PrivilegedHelperTools",
             "/Library/Application Support",
-        ] {
-            root_owned_dir(Path::new(dir)).unwrap();
+        ]
+        .map(Path::new)
+        .into_iter()
+        .filter(|d| d.exists())
+        {
+            root_owned_dir(dir).unwrap();
         }
     }
 }

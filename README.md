@@ -152,6 +152,8 @@ The engine runs as root because it creates a network interface and changes route
 - **Only phones you allow are used.** Any USB device can pretend to be a tethering phone, so Duodot asks before it uses a new one. It recognizes a phone by its USB serial number, which a device that already knows it could copy. The list is in `/Library/Application Support/Duodot/phones`; delete that file to forget every phone.
 - **DNS settings are temporary.** macOS removes them as soon as the engine stops, even if it crashes.
 
+Found a security problem? [Report it privately](SECURITY.md).
+
 Every finding from that review is fixed. Duodot is still new and little tested, so treat it as experimental.
 
 ## Credits
