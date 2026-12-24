@@ -11,6 +11,6 @@ pub use backend::{
     ControlSetup, HotplugEvent, HotplugWatch, InEndpoint, OutEndpoint, UsbBackend, UsbDevice,
     UsbInterface,
 };
-pub use descriptor::{DeviceInfo, TransferType};
+pub use descriptor::{DeviceId, DeviceInfo, TransferType};
 pub use matcher::{find_rndis, RndisFunction};
 pub use nusb_backend::NusbBackend;

@@ -96,7 +96,7 @@ pub fn uninstall() -> Result<()> {
 }
 
 /// Create `dir` and verify it ends up owned by root and writable only by root.
-fn root_owned_dir(dir: &Path) -> Result<()> {
+pub fn root_owned_dir(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755))?;
     chown_root(dir)?;

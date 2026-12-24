@@ -16,12 +16,19 @@ struct Status {
     var address = ""
     var gateway = ""
     var device = ""
+    var blocked = ""        // id of an attached phone nobody has approved yet
     var connecting = false  // phone found or being switched to tethering, not online yet
     var hasUsage = false    // engine new enough to count bytes
     var sessionIn: Int64 = 0  // bytes during this connection
     var sessionOut: Int64 = 0
     var since: Date?          // when this connection came up
     var months: [String: (down: Int64, up: Int64)] = [:]  // "2026-12" -> totals
+
+    // "SAMSUNG SAMSUNG_Android (04e8:6864)" -> "Samsung phone"
+    var phoneName: String {
+        guard let maker = device.split(separator: " ").first else { return "Connected" }
+        return maker.prefix(1).uppercased() + maker.dropFirst().lowercased() + " phone"
+    }
 }
 
 func readUsage() -> [String: (down: Int64, up: Int64)] {
@@ -61,6 +68,8 @@ func readStatus() -> Status {
         if kv[0] == "state" { s.connected = kv[1] == "connected" }
         if kv[0] == "address" && kv[1] != "-" { s.address = kv[1] }
         if kv[0] == "gateway" && kv[1] != "-" { s.gateway = kv[1] }
+        // This goes into an admin command, so accept nothing but an id.
+        if kv[0] == "blocked", kv[1] != "-", kv[1].allSatisfy({ "0123456789abcdef-".contains($0) }) { s.blocked = String(kv[1]) }
         if kv[0] == "device" && kv[1] != "-" { s.device = kv[1] }
         if kv[0] == "bytes_in" { s.sessionIn = Int64(kv[1]) ?? 0; s.hasUsage = true }
         if kv[0] == "bytes_out" { s.sessionOut = Int64(kv[1]) ?? 0 }
@@ -171,7 +180,7 @@ final class Model: ObservableObject {
     func refresh() {
         let was = status.connected
         status = readStatus()
-        status.connecting = status.on && !status.connected && (!status.device.isEmpty || tethering)
+        status.connecting = status.on && !status.connected && status.blocked.isEmpty && (!status.device.isEmpty || tethering)
         // Sound when the link changes (not on the first read at launch).
         if loaded, sounds, was != status.connected { NSSound(named: status.connected ? "Glass" : "Funk")?.play() }
         loaded = true
@@ -179,7 +188,7 @@ final class Model: ObservableObject {
         // that refuses (or a user who just turned it off) isn't hammered.
         if status.connected || !status.on { needsApproval = false; waitingSince = nil }
         else if waitingSince == nil { waitingSince = Date() }
-        guard autoTether, adbPath != nil, status.on, !status.connected,
+        guard autoTether, adbPath != nil, status.on, !status.connected, status.blocked.isEmpty,
               Date().timeIntervalSince(lastTry) > 10 else { return }
         lastTry = Date()
         tethering = true
@@ -189,8 +198,11 @@ final class Model: ObservableObject {
             DispatchQueue.main.async { self.needsApproval = approval; self.tethering = false }
         }
     }
-    func toggle() {
-        let command = status.on ? "uninstall" : "install"
+    func toggle() { engine(status.on ? "uninstall" : "install") }
+    /// Approve the attached phone. Asks for the Mac password, once per phone.
+    func allow() { if !status.blocked.isEmpty { engine("trust \(status.blocked)") } }
+
+    private func engine(_ command: String) {
         error = ""
         DispatchQueue.global().async {
             let message = runEngine(command)
@@ -208,13 +220,15 @@ struct Panel: View {
     let status: Status
     var error = ""
     let toggle: () -> Void
+    var allow: () -> Void = {}
     let quit: () -> Void
 
     private var title: String {
-        !status.on ? "Off" : status.connected ? "Connected" : status.connecting ? "Connecting…" : "Waiting for phone"
+        !status.on ? "Off" : !status.blocked.isEmpty ? "Allow this phone?" : status.connected ? "Connected" : status.connecting ? "Connecting…" : "Waiting for phone"
     }
     private var detail: String {
         if !status.on { return "Turn on to use your phone's internet" }
+        if !status.blocked.isEmpty { return "\(status.phoneName). Only allow it if it's yours." }
         if status.connected { return status.address.isEmpty ? "Online through your phone" : status.address }
         if status.connecting { return status.device.isEmpty ? "Turning on USB tethering" : "Getting online through your phone" }
         return "Turn on USB tethering on your phone"
@@ -244,6 +258,16 @@ struct Panel: View {
                 }
             }
 
+            if !status.blocked.isEmpty {
+                Button(action: allow) {
+                    Text("Allow this phone")
+                        .font(.text(TextSize.body, .semibold))
+                        .frame(maxWidth: .infinity, minHeight: Control.lg)
+                        .foregroundStyle(Palette.background)
+                        .background(Palette.text, in: RoundedRectangle(cornerRadius: Radius.lg))
+                }
+                .buttonStyle(.duodot)
+            }
             Button(action: toggle) {
                 Text(status.on ? "Turn off" : "Turn on")
                     .font(.text(TextSize.body, .semibold))
@@ -273,6 +297,7 @@ struct MainWindow: View {
     var needsApproval = false
     var showGuide = false
     let toggle: () -> Void
+    var allow: () -> Void = {}
     @State private var guideOpen = false
     @AppStorage("page") private var page = "Internet"  // reopens where you left off
     @StateObject private var files = FilesModel()
@@ -284,10 +309,11 @@ struct MainWindow: View {
         ("Screen", "iphone", false),
     ]
     private var title: String {
-        !status.on ? "Off" : status.connected ? "Connected" : status.connecting ? "Connecting…" : "Waiting for phone"
+        !status.on ? "Off" : !status.blocked.isEmpty ? "Allow this phone?" : status.connected ? "Connected" : status.connecting ? "Connecting…" : "Waiting for phone"
     }
     private var detail: String {
         if !status.on { return "Turn on to use your phone's internet on this Mac" }
+        if !status.blocked.isEmpty { return "\(status.phoneName) wants to be this Mac's internet. Only allow it if it's yours." }
         if status.connected { return "Your Mac is online through your phone" }
         if status.connecting {
             return status.device.isEmpty ? "Turning on USB tethering on your phone" : "Phone found, getting online through it"
@@ -455,6 +481,17 @@ struct MainWindow: View {
                             .foregroundStyle(Palette.danger)
                             .multilineTextAlignment(.center).lineLimit(4).frame(maxWidth: 460)
                     }
+                    if !status.blocked.isEmpty {
+                        Button(action: allow) {
+                            Text("Allow this phone")
+                                .font(.text(TextSize.body, .semibold))
+                                .frame(width: 240, height: Control.lg)
+                                .foregroundStyle(Palette.background)
+                                .background(Palette.text, in: Capsule())
+                        }
+                        .buttonStyle(.duodot)
+                        .padding(.top, Space.s12)
+                    }
                     Button(action: toggle) {
                         Text(status.on ? "Turn off" : "Turn on")
                             .font(.text(TextSize.body, .semibold))
@@ -483,7 +520,7 @@ struct MainWindow: View {
                     }
                     if status.connected {
                         HStack(spacing: Space.s8) {
-                            Label(phoneName, systemImage: "iphone")
+                            Label(status.phoneName, systemImage: "iphone")
                             Text("·")
                             Text("IP \(status.address.isEmpty ? "—" : status.address)")
                             Text("·")
@@ -496,12 +533,6 @@ struct MainWindow: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
-    }
-
-    // "SAMSUNG SAMSUNG_Android (04e8:6864)" -> "Samsung phone"
-    private var phoneName: String {
-        guard let maker = status.device.split(separator: " ").first else { return "Connected" }
-        return maker.prefix(1).uppercased() + maker.dropFirst().lowercased() + " phone"
     }
 
 }
@@ -577,7 +608,7 @@ struct DuodotApp: App {
     var body: some Scene {
         // Opening the app shows the panel as a small window; the menu bar icon stays too.
         Window("Duodot", id: "main") {
-            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, openAtLogin: $model.openAtLogin, loginNeedsApproval: model.loginNeedsApproval, sounds: $model.sounds, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle)
+            MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, openAtLogin: $model.openAtLogin, loginNeedsApproval: model.loginNeedsApproval, sounds: $model.sounds, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle, allow: model.allow)
                 .frame(minWidth: 900, minHeight: 600)
                 .onAppear {
                     // First launch: open at login by default, so Duodot is there waiting for the phone.
@@ -597,7 +628,7 @@ struct DuodotApp: App {
         .windowResizability(.contentMinSize)
 
         MenuBarExtra {
-            Panel(status: model.status, error: model.error, toggle: model.toggle) { NSApplication.shared.terminate(nil) }
+            Panel(status: model.status, error: model.error, toggle: model.toggle, allow: model.allow) { NSApplication.shared.terminate(nil) }
         } label: {
             Image(systemName: model.status.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
         }

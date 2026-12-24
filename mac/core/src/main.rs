@@ -16,6 +16,7 @@ mod service;
 mod signals;
 mod status;
 mod transport;
+mod trust;
 mod tun;
 mod tunnel;
 mod usage;
@@ -27,6 +28,7 @@ duodot — Android USB tethering for macOS
 usage:
   duodot run [-v]      bring up tethering in the foreground (needs root)
   duodot status        show the current connection
+  duodot trust <id>    allow a phone to be used (needs root)
   duodot probe         dump USB descriptors of any attached RNDIS device
   duodot install       install and start the background service (needs root)
   duodot uninstall     stop and remove the background service (needs root)
@@ -46,6 +48,10 @@ fn main() -> Result<()> {
             daemon::run()
         }
         "status" => status::print_status(),
+        "trust" => {
+            require_root("trust")?;
+            trust::add(args.get(1).map_or("", String::as_str))
+        }
         "probe" => {
             init_logging(args.iter().any(|a| a == "-v" || a == "--verbose"));
             probe::run(args.iter().any(|a| a == "--watch"))

@@ -14,7 +14,7 @@ use log::{debug, error, info, warn};
 use crate::link::{self, Link, LinkEvent, SwitchableSink, TxLimits};
 use crate::status::{Status, StatusServer};
 use crate::tunnel::Tunnel;
-use crate::{device, service, signals, usage};
+use crate::{device, service, signals, trust, usage};
 
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -43,15 +43,24 @@ pub fn run() -> Result<()> {
     info!("waiting for a phone with USB tethering enabled");
 
     let mut reported = Vec::new();
+    let mut blocked = None;
 
     while !signals::requested() {
-        match device::find(&backend) {
+        // Read every time, so a phone approved a moment ago is picked up.
+        let approved = trust::load();
+        match device::find(&backend, |info| {
+            trust::id(info).is_some_and(|id| approved.contains(&id))
+        }) {
             Ok(scan) => match scan.rndis {
                 Some((info, function)) => {
                     reported.clear();
+                    blocked = None;
                     let label = info.label();
                     if let Some(s) = &status {
-                        s.update(|st| st.device = Some(label.clone()));
+                        s.update(|st| {
+                            st.device = Some(label.clone());
+                            st.blocked = None;
+                        });
                     }
                     if let Err(e) = run_session(&backend, info, function, status.as_ref()) {
                         error!("session ended: {e:#}");
@@ -66,6 +75,7 @@ pub fn run() -> Result<()> {
                 }
                 None => {
                     report_idle(&scan.idle, &mut reported);
+                    report_blocked(scan.blocked, &mut blocked, status.as_ref());
                     wait_for_attach(&mut watch);
                 }
             },
@@ -95,6 +105,31 @@ fn report_idle(seen: &[String], reported: &mut Vec<String>) {
     }
     reported.clear();
     reported.extend_from_slice(seen);
+}
+
+/// Tell the app about a phone that needs approval, or that it is gone again.
+fn report_blocked(
+    seen: Option<crate::usb::DeviceInfo>,
+    reported: &mut Option<String>,
+    status: Option<&StatusServer>,
+) {
+    let label = seen.as_ref().map(|i| i.label());
+    let id = seen.as_ref().and_then(trust::id);
+    if *reported != label {
+        match (&label, &id) {
+            (Some(l), Some(id)) => info!("{l} is not approved; allow it with `duodot trust {id}`"),
+            (Some(l), None) => warn!("ignoring {l}: it has no usable serial number"),
+            (None, _) => {}
+        }
+        *reported = label.clone();
+    }
+    if let Some(s) = status {
+        s.update(|st| {
+            // Without an id there is nothing to approve, so don't show it.
+            st.device = label.filter(|_| id.is_some());
+            st.blocked = id;
+        });
+    }
 }
 
 /// Block until something is plugged in, or the wait elapses.
