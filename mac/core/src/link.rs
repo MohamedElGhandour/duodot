@@ -3,7 +3,7 @@
 
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -21,6 +21,9 @@ use log::{debug, error, info, trace, warn};
 const RX_DEPTH: usize = 16;
 /// Cap on writes in flight before the TX thread waits for a completion.
 const TX_DEPTH: usize = 8;
+/// Frames waiting for the TX thread, about 1.5 MB. Past this the phone is not
+/// keeping up and new frames are dropped, as any full network queue does.
+const TX_QUEUE: usize = 1024;
 /// How long threads block before re-checking the shutdown flag.
 const TICK: Duration = Duration::from_millis(200);
 /// How long a single `wait` may block while draining a cancelled queue.
@@ -91,12 +94,13 @@ pub enum LinkEvent {
 
 /// Queue of Ethernet frames waiting for the bulk OUT endpoint.
 #[derive(Clone)]
-pub struct FrameSender(Sender<Vec<u8>>);
+pub struct FrameSender(SyncSender<Vec<u8>>);
 
 impl FrameSender {
     pub fn send(&self, frame: Vec<u8>) {
-        // A closed channel means the link is being torn down.
-        let _ = self.0.send(frame);
+        // Full: drop it, never block, or a stuck phone would hang the shutdown.
+        // Closed: the link is being torn down.
+        let _ = self.0.try_send(frame);
     }
 }
 
@@ -129,7 +133,7 @@ impl Link {
 
         let arp = Arc::new(Mutex::new(Arp::new(host_mac, Ipv4Addr::UNSPECIFIED)));
         let shutdown = Arc::new(AtomicBool::new(false));
-        let (frame_tx, frame_rx) = mpsc::channel();
+        let (frame_tx, frame_rx) = mpsc::sync_channel(TX_QUEUE);
         let (event_tx, event_rx) = mpsc::channel();
         let tx = FrameSender(frame_tx);
         let sent = Arc::new(AtomicU64::new(0));
@@ -663,6 +667,16 @@ mod tests {
             self.halts += 1;
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_full_frame_queue_drops_instead_of_blocking() {
+        let (tx, rx) = mpsc::sync_channel(2);
+        let sender = FrameSender(tx);
+        for i in 0..5u8 {
+            sender.send(vec![i]);
+        }
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), [[0], [1]]);
     }
 
     #[test]

@@ -59,7 +59,8 @@ fn is_control_signature(i: &InterfaceDescriptor) -> bool {
 }
 
 fn build(config: &ConfigDescriptor, control: &InterfaceDescriptor) -> Option<RndisFunction> {
-    let data_number = union_subordinate(&control.extra).unwrap_or(control.number + 1);
+    let data_number =
+        union_subordinate(&control.extra).or_else(|| control.number.checked_add(1))?;
 
     // Pick the alt setting that actually exposes the bulk pair; RNDIS normally
     // uses alt 0, but tolerate gadgets that hide the endpoints behind alt 1.
@@ -248,6 +249,18 @@ mod tests {
         let f = find_rndis(&[config]).expect("matched");
         assert_eq!(f.control_interface, 2);
         assert_eq!(f.data_interface, 3);
+    }
+
+    #[test]
+    fn the_last_interface_number_has_no_neighbour() {
+        let config = ConfigDescriptor {
+            value: 1,
+            interfaces: vec![
+                control_iface(255, (0xE0, 0x01, 0x03), vec![]),
+                data_iface(0),
+            ],
+        };
+        assert_eq!(find_rndis(&[config]), None);
     }
 
     #[test]

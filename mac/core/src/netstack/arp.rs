@@ -19,6 +19,9 @@ const PACKET_LEN: usize = 28;
 
 /// How long a learned mapping stays valid.
 const ENTRY_TTL: Duration = Duration::from_secs(300);
+/// Addresses remembered at once. Only the gateway is ever looked up, so a phone
+/// announcing more than this is misbehaving.
+const MAX_ENTRIES: usize = 256;
 /// Minimum gap between repeat requests for the same address.
 const RETRY_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -108,6 +111,10 @@ impl Arp {
     }
 
     pub fn insert(&mut self, ip: Ipv4Addr, mac: MacAddr) {
+        // Starting over is enough: the gateway is asked for again when missing.
+        if self.cache.len() >= MAX_ENTRIES && !self.cache.contains_key(&ip) {
+            self.cache.clear();
+        }
         self.cache.insert(
             ip,
             Entry {
@@ -124,6 +131,9 @@ impl Arp {
             if now.duration_since(*sent) < RETRY_INTERVAL {
                 return None;
             }
+        }
+        if self.last_request.len() >= MAX_ENTRIES {
+            self.last_request.clear();
         }
         self.last_request.insert(ip, now);
 
@@ -263,6 +273,19 @@ mod tests {
         let mut arp = Arp::new(HOST_MAC, HOST_IP);
         assert!(arp.request(GW_IP).is_some());
         assert!(arp.request(GW_IP).is_none(), "second request is suppressed");
+    }
+
+    #[test]
+    fn a_flood_of_addresses_cannot_grow_the_tables() {
+        let mut arp = Arp::new(HOST_MAC, HOST_IP);
+        for i in 0..10_000u32 {
+            arp.insert(Ipv4Addr::from(i), GW_MAC);
+            arp.request(Ipv4Addr::from(i));
+        }
+        assert!(arp.cache.len() <= MAX_ENTRIES);
+        assert!(arp.last_request.len() <= MAX_ENTRIES);
+        arp.insert(GW_IP, GW_MAC);
+        assert_eq!(arp.lookup(GW_IP), Some(GW_MAC));
     }
 
     #[test]
