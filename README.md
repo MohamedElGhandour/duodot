@@ -44,7 +44,7 @@ That's it: every app on the Mac, games included, now goes online through the pho
 ### Internet over the cable
 
 - **Like USB tethering on Windows.** Android tethers with RNDIS, which macOS has no driver for. Duodot adds the missing driver in userspace: no kernel extension, no changes to macOS security settings, no app on the phone.
-- **Fast enough for games.** Connects in under half a second. Measured on a Galaxy S26 Ultra: about **16 ms** ping and **200 Mbit/s** download. TCP, UDP and DNS all go through it.
+- **Fast enough for games.** Connects in under half a second. On a Galaxy S26 Ultra: about **16 ms** ping and **200 Mbit/s** download, sometimes up to **600 Mbit/s**. It depends on the phone's 5G or Wi-Fi signal and on the cable: going past 480 Mbit/s takes a USB 3 cable. TCP, UDP and DNS all go through it.
 - **Phone first.** While the phone is connected it's the Mac's main route, even with Wi-Fi on. Unplug it and the Mac goes back to Wi-Fi by itself.
 - **Turns tethering on for you.** With USB debugging on and the Mac approved, Duodot switches the phone to USB tethering whenever you plug it in. The switch for this is in Settings. USB debugging is [optional](#usb-debugging-is-optional).
 - **Shows you how when it can't.** If the phone hasn't approved the Mac, a window opens with the three screens to tap on a Samsung phone. **Show me how** opens it again.
