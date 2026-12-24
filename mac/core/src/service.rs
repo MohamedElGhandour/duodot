@@ -17,17 +17,17 @@ use log::{info, warn};
 use crate::signals;
 use crate::status::SOCKET_PATH;
 
-pub const LABEL: &str = "app.wasl.core";
-const INSTALL_DIR: &str = "/usr/local/libexec/wasl";
-const PLIST_PATH: &str = "/Library/LaunchDaemons/app.wasl.core.plist";
-const NEWSYSLOG_PATH: &str = "/etc/newsyslog.d/wasl.conf";
-pub const LOG_PATH: &str = "/var/log/wasl.log";
-pub const LOG_PATH_C: &CStr = c"/var/log/wasl.log";
+pub const LABEL: &str = "app.duodot.core";
+const INSTALL_DIR: &str = "/usr/local/libexec/duodot";
+const PLIST_PATH: &str = "/Library/LaunchDaemons/app.duodot.core.plist";
+const NEWSYSLOG_PATH: &str = "/etc/newsyslog.d/duodot.conf";
+pub const LOG_PATH: &str = "/var/log/duodot.log";
+pub const LOG_PATH_C: &CStr = c"/var/log/duodot.log";
 /// Where newsyslog finds the daemon to signal after rotating the log.
-const PID_PATH: &str = "/var/run/wasl.pid";
+const PID_PATH: &str = "/var/run/duodot.pid";
 
 fn installed_binary() -> PathBuf {
-    Path::new(INSTALL_DIR).join("wasl")
+    Path::new(INSTALL_DIR).join("duodot")
 }
 
 pub fn install() -> Result<()> {
@@ -63,7 +63,7 @@ pub fn install() -> Result<()> {
 
     info!("service loaded; it will start again at every boot");
     println!("installed. enable USB tethering on the phone, then:");
-    println!("  wasl status");
+    println!("  duodot status");
     println!("  tail -f {LOG_PATH}");
     Ok(())
 }
@@ -209,7 +209,7 @@ fn plist(binary: &Path) -> String {
 /// `B` keeps newsyslog's own "turned over" line out of the log.
 const NEWSYSLOG_CONF: &str = "\
 # logfilename          [owner:group]  mode count size  when flags [/pid_file]
-/var/log/wasl.log      root:wheel     644   5     1000  *    JB    /var/run/wasl.pid
+/var/log/duodot.log    root:wheel     644   5     1000  *    JB    /var/run/duodot.pid
 ";
 
 /// Under launchd stdout/stderr are the log file, which newsyslog moves aside;

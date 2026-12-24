@@ -1,11 +1,11 @@
 [package]
-name = "wasl"
-description = "Wasl engine: Android USB tethering for macOS, in userspace"
+name = "duodot"
+description = "Duodot engine: Android USB tethering for macOS, in userspace"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
-repository = "https://github.com/MohamedElGhandour/wasl"
+repository = "https://github.com/MohamedElGhandour/duodot"
 keywords = ["android", "tethering", "usb", "rndis", "macos"]
 categories = ["command-line-utilities", "network-programming"]
 
@@ -14,7 +14,7 @@ categories = ["command-line-utilities", "network-programming"]
 targets = ["aarch64-apple-darwin"]
 
 [[bin]]
-name = "wasl"
+name = "duodot"
 path = "src/main.rs"
 
 [dependencies]

@@ -49,7 +49,7 @@ private let thumbOps: OperationQueue = {
     return q
 }()
 private let thumbDir: URL = {
-    let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.wasl/thumbs")
+    let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.duodot/thumbs")
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }()
@@ -126,7 +126,7 @@ private func keep(_ cg: CGImage, _ key: String, _ file: URL) -> NSImage {
 }
 
 /// The phone's media id for each video path, fetched once (one ~1 s query) and reused.
-/// ponytail: videos added after the first lookup get no frame until Wasl restarts
+/// ponytail: videos added after the first lookup get no frame until Duodot restarts
 private var videoIDs: [String: String]?
 private let videoIDsLock = NSLock()
 private func videoID(_ serial: String, _ path: String) -> String? {
