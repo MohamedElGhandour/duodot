@@ -23,6 +23,7 @@ done
 rm "$SET/icon_16x16.png" "$SET/icon_32x32.png"  # iconutil leaves a yellow pixel in these two; macOS scales the @2x ones instead
 iconutil -c icns -o "$APP/Resources/AppIcon.icns" build/icon/AppIcon.iconset
 
+cp ../LICENSE core/LICENSE-muta "$APP/Resources/"  # MIT: the notices must ship with every copy
 cp core/target/release/duodot "$APP/MacOS/duodot-engine"  # not "duodot": macOS names ignore case and it would overwrite Duodot
 
 cat > "$APP/Info.plist" <<'EOF'

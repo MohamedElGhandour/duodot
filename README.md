@@ -120,3 +120,7 @@ The engine runs as root because it creates a network interface and changes route
 ## Credits
 
 The engine started from [muta](https://github.com/jost-s/macos-usb-tether-android) by Jost Schulte, MIT licensed (see [`mac/core/LICENSE-muta`](mac/core/LICENSE-muta)).
+
+## License
+
+Duodot is [MIT licensed](LICENSE). The parts that come from muta stay under [muta's own MIT license](mac/core/LICENSE-muta).
