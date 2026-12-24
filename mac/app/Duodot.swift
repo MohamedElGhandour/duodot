@@ -570,6 +570,7 @@ struct MainWindow: View {
 struct SetupGuide: View {
     @State var full = adbPath != nil  // without adb on the Mac, only the internet can work
     var hasADB = adbPath != nil
+    @State private var copied = false
     let done: () -> Void
 
     var body: some View {
@@ -580,17 +581,19 @@ struct SetupGuide: View {
                 choice("Internet only", "You turn on USB tethering yourself.", badge: nil, on: !full) { full = false }
             }
             PhoneSteps(steps: full ? PhoneSteps.debugging : PhoneSteps.tethering)
-            VStack(spacing: Space.s4) {
-                if full && !hasADB {
-                    Text("This Mac also needs adb. Install Android Studio, or Homebrew’s android-platform-tools.")
-                        .foregroundStyle(Palette.warning)
+            VStack(alignment: .leading, spacing: Space.s12) {
+                if full {
+                    if !hasADB { adbNote; Divider() }
+                    note("lock.shield", "Only allow your own Mac", "USB debugging gives a computer a lot of control over the phone.")
+                    note("hand.raised", "Can’t turn it on?", "Samsung’s Auto Blocker may be blocking it. It’s in Settings → Security and privacy.")
+                } else {
+                    note("folder", "Files won’t work this way", "You can switch to the full experience whenever you like.")
+                    note("bolt", "Skip these steps next time", "Developer options → Default USB configuration → USB tethering.")
                 }
-                Text(full ? "You do this once. USB debugging gives a computer a lot of control, so only allow your own Mac."
-                          : "Files won’t work this way. You can turn on USB debugging later.")
-                Text(full ? "Is the switch grey on a Samsung? Auto Blocker, under Security and privacy, is blocking it."
-                          : "Tip: Developer options → Default USB configuration → USB tethering makes it automatic.")
             }
-            .font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary)
+            .padding(Space.s16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
             Button(action: done) {
                 Text("Done")
                     .font(.text(TextSize.body, .semibold))
@@ -602,6 +605,37 @@ struct SetupGuide: View {
             .keyboardShortcut(.defaultAction)
         }
         .frame(width: 560)
+    }
+
+    private func note(_ icon: String, _ title: String, _ detail: String, tint: Color = Palette.textSecondary) -> some View {
+        HStack(alignment: .top, spacing: Space.s12) {
+            Image(systemName: icon).font(.system(size: IconSize.md)).foregroundStyle(tint)
+                .frame(width: IconSize.xl).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.s2) {
+                Text(title).font(.text(TextSize.callout, .semibold))
+                Text(detail).font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// The one thing missing on the Mac, with the command ready to copy.
+    private var adbNote: some View {
+        HStack(spacing: Space.s12) {
+            note("wrench.and.screwdriver", "Your Mac needs adb first",
+                 "With Homebrew, paste the command in Terminal. Or install Android Studio. Then reopen Duodot.", tint: Palette.warning)
+            Spacer(minLength: 0)
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString("brew install android-platform-tools", forType: .string)
+                copied = true
+            } label: {
+                Text(copied ? "Copied" : "Copy command").font(.text(TextSize.footnote, .semibold))
+                    .padding(.horizontal, Space.s12).frame(height: Control.sm)
+                    .background(Palette.fill, in: Capsule())
+            }
+            .buttonStyle(.duodot)
+        }
     }
 
     private func choice(_ title: String, _ detail: String, badge: String?, on: Bool, _ pick: @escaping () -> Void) -> some View {
@@ -630,24 +664,24 @@ struct SetupGuide: View {
 
 /// Three drawn Samsung screens with what to tap.
 struct PhoneSteps: View {
-    struct Step { let text, title: String; let rows: [String]; let tap: Set<Int>; var switches = false }
+    struct Step { let name, text, title: String; let rows: [String]; let tap: Int; var switches = false, popup = false, taps = 1 }
     let steps: [Step]
 
     static let debugging = [
-        Step(text: "Settings → About phone → Software information. Tap Build number 7 times", title: "Software information",
-             rows: ["One UI version", "Android version", "Build number"], tap: [2]),
-        Step(text: "Back in Settings, open Developer options and turn on USB debugging", title: "Developer options",
-             rows: ["Stay awake", "USB debugging", "Wireless debugging"], tap: [1], switches: true),
-        Step(text: "Plug the phone into the Mac. Tick Always allow, then tap Allow", title: "Allow USB debugging?",
-             rows: ["Always allow from this computer", "Cancel", "Allow"], tap: [0, 2]),
+        Step(name: "Tap Build number 7 times", text: "Settings → About phone → Software information", title: "Software information",
+             rows: ["One UI version", "Android version", "Build number"], tap: 2, taps: 7),
+        Step(name: "Turn on USB debugging", text: "Settings → Developer options, at the very bottom", title: "Developer options",
+             rows: ["Stay awake", "USB debugging", "Wireless debugging"], tap: 1, switches: true),
+        Step(name: "Plug in and tap Allow", text: "Tick “Always allow” so it asks only once", title: "Allow USB debugging?",
+             rows: ["Always allow from this computer"], tap: 0, popup: true),
     ]
     static let tethering = [
-        Step(text: "Open Settings, tap Connections", title: "Settings",
-             rows: ["Connections", "Connected devices", "Display", "Battery"], tap: [0]),
-        Step(text: "Tap Mobile Hotspot and Tethering", title: "Connections",
-             rows: ["Wi-Fi", "Bluetooth", "Mobile networks", "Mobile Hotspot and Tethering"], tap: [3]),
-        Step(text: "Turn on USB tethering", title: "Mobile Hotspot and Tethering",
-             rows: ["Mobile Hotspot", "Bluetooth tethering", "USB tethering"], tap: [2], switches: true),
+        Step(name: "Open Connections", text: "Plug in the phone, then open Settings", title: "Settings",
+             rows: ["Connections", "Connected devices", "Display", "Battery"], tap: 0),
+        Step(name: "Open Tethering", text: "Mobile Hotspot and Tethering", title: "Connections",
+             rows: ["Wi-Fi", "Bluetooth", "Mobile networks", "Mobile Hotspot and Tethering"], tap: 3),
+        Step(name: "Turn on USB tethering", text: "Duodot connects by itself after this", title: "Mobile Hotspot and Tethering",
+             rows: ["Mobile Hotspot", "Bluetooth tethering", "USB tethering"], tap: 2, switches: true),
     ]
 
     var body: some View {
@@ -658,7 +692,11 @@ struct PhoneSteps: View {
                     HStack(alignment: .top, spacing: Space.s8) {
                         Text("\(i + 1)").font(.text(TextSize.footnote, .bold)).foregroundStyle(Palette.background)
                             .frame(width: IconSize.lg, height: IconSize.lg).background(Palette.text, in: Circle())
-                        Text(step.text).font(.text(TextSize.callout)).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: Space.s2) {
+                            Text(step.name).font(.text(TextSize.callout, .semibold))
+                            Text(step.text).font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(width: 170, alignment: .leading)
                 }
@@ -671,30 +709,62 @@ struct PhoneSteps: View {
         VStack(alignment: .leading, spacing: 0) {
             Capsule().fill(Palette.borderStrong).frame(width: 36, height: 5)
                 .frame(maxWidth: .infinity).padding(.top, Space.s8)
-            Text(step.title).font(.text(TextSize.callout, .bold)).lineLimit(2)
-                .padding(.horizontal, Space.s12).padding(.top, Space.s12).padding(.bottom, Space.s8)
-            ForEach(Array(step.rows.enumerated()), id: \.offset) { j, row in
-                let tap = step.tap.contains(j)
-                HStack(spacing: Space.s8) {
-                    Text(row).font(.text(TextSize.caption, tap ? .semibold : .regular))
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    if step.switches {
-                        SwitchShape(on: tap, width: 26, height: 15)
-                    }
-                }
-                .padding(.horizontal, Space.s12).padding(.vertical, Space.s8)
-                .background(tap ? Palette.accentSoft : Color.clear,
-                            in: RoundedRectangle(cornerRadius: Radius.md))
-                .overlay(RoundedRectangle(cornerRadius: Radius.md)
-                    .stroke(tap ? Palette.accent : Color.clear, lineWidth: 1.5))
-                .padding(.horizontal, Space.s8)
-            }
-            Spacer(minLength: 0)
+            if step.popup { popup(step) } else { list(step) }
         }
         .frame(width: 150, height: 210)
         .background(Palette.background, in: RoundedRectangle(cornerRadius: Hero.phoneCorner))
         .overlay(RoundedRectangle(cornerRadius: Hero.phoneCorner).stroke(Palette.borderStrong, lineWidth: 1.5))
+        .accessibilityHidden(true)  // the text under it says the same
+    }
+
+    private func list(_ step: Step) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(step.title).font(.text(TextSize.callout, .bold)).lineLimit(2)
+                .padding(.horizontal, Space.s12).padding(.top, Space.s12).padding(.bottom, Space.s8)
+            ForEach(Array(step.rows.enumerated()), id: \.offset) { j, row in
+                let tap = step.tap == j
+                HStack(spacing: Space.s8) {
+                    Text(row).font(.text(TextSize.caption, tap ? .semibold : .regular))
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if step.switches { SwitchShape(on: tap, width: 26, height: 15) }
+                    if tap && step.taps > 1 {
+                        Text("×\(step.taps)").font(.text(TextSize.caption, .bold)).foregroundStyle(Palette.background)
+                            .padding(.horizontal, Space.s4).padding(.vertical, Space.s2)
+                            .background(Palette.accent, in: Capsule())
+                    }
+                }
+                .padding(.horizontal, Space.s12).padding(.vertical, Space.s8)
+                .background(tap ? Palette.accentSoft : Color.clear, in: RoundedRectangle(cornerRadius: Radius.md))
+                .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(tap ? Palette.accent : Color.clear, lineWidth: 1.5))
+                .padding(.horizontal, Space.s8)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Android's question, as a card at the bottom of a dimmed screen like on the phone.
+    private func popup(_ step: Step) -> some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            Text(step.title).font(.text(TextSize.callout, .bold))
+            HStack(alignment: .top, spacing: Space.s4) {
+                Image(systemName: "checkmark.square.fill").font(.system(size: IconSize.sm)).foregroundStyle(Palette.accent)
+                Text(step.rows[0]).font(.text(TextSize.caption))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Space.s4) {
+                Text("Cancel").font(.text(TextSize.caption)).foregroundStyle(Palette.textTertiary).frame(maxWidth: .infinity)
+                Text("Allow").font(.text(TextSize.caption, .bold)).foregroundStyle(Palette.background)
+                    .frame(maxWidth: .infinity).padding(.vertical, Space.s4)
+                    .background(Palette.accent, in: Capsule())
+            }
+        }
+        .padding(Space.s12)
+        .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .padding(Space.s8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .background(Palette.fill, in: UnevenRoundedRectangle(bottomLeadingRadius: Hero.phoneCorner, bottomTrailingRadius: Hero.phoneCorner))
+        .padding(.top, Space.s8)
     }
 }
 
@@ -951,7 +1021,7 @@ struct MonthPanel: View {
                             .frame(width: Chart.barWidth,
                                    height: max(Space.s4, Chart.height * CGFloat(total(o)) / CGFloat(peak)))
                             .frame(height: Chart.height, alignment: .bottom)
-                        Text(date(o).formatted(.dateTime.month(.narrow)))
+                        Text(date(o).formatted(.dateTime.month(.narrow))).fixedSize()
                             .font(.text(TextSize.caption, o == offset ? .semibold : .regular))
                             .foregroundStyle(o == offset ? Palette.text : Palette.textTertiary)
                     }
