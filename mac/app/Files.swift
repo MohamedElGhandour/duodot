@@ -20,7 +20,7 @@ func shellQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", w
 
 /// Runs adb and returns whether it exited 0, plus its output. `adb()` hides failures, transfers need them.
 func adbOK(_ args: [String]) -> (Bool, String) {
-    guard let adbPath else { return (false, "Needs adb (Android Studio or Homebrew)") }
+    guard let adbPath else { return (false, "Needs adb. Install it in Duodot’s Settings") }
     let p = Process()
     p.executableURL = URL(fileURLWithPath: adbPath)
     p.arguments = args
@@ -251,7 +251,7 @@ struct FilesPage: View {
             case .ready: if model.showPhotos { PhotoGrid(model: model) } else { list }
             case .unauthorized: message("lock.iphone", "Allow this Mac on your phone",
                                         "Tap Allow on “Allow USB debugging?” and tick Always allow")
-            case .noADB: message("wrench.and.screwdriver", "Needs adb", "Install Android Studio or Homebrew’s android-platform-tools")
+            case .noADB: message("wrench.and.screwdriver", "One small thing is missing", "Files needs adb, a free tool from Google. Duodot can install it for you")
             case .none: message("cable.connector", model.loading ? "Looking for your phone…" : online ? "Turn on USB debugging" : "Plug in your phone",
                                 model.loading ? "Files use the same cable as the internet"
                                     : online ? "Your internet works without it, but Files needs it" : "Files needs USB debugging turned on")

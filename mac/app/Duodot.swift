@@ -102,13 +102,6 @@ func runEngine(_ command: String) -> String? {
 }
 
 // Auto-tethering: switch the phone into USB tethering over ADB (USB debugging).
-// ponytail: uses the adb already on the Mac (Android Studio / Homebrew); bundle adb when we ship to others.
-let adbPath: String? = [
-    NSHomeDirectory() + "/Library/Android/sdk/platform-tools/adb",
-    "/opt/homebrew/bin/adb",
-    "/usr/local/bin/adb",
-].first { FileManager.default.isExecutableFile(atPath: $0) }
-
 @discardableResult
 func adb(_ args: [String]) -> String {
     guard let adbPath else { return "" }
@@ -350,13 +343,14 @@ struct MainWindow: View {
                 ForEach(features, id: \.0) { f in sidebarRow(f.0, f.1, enabled: f.2) }
                 Spacer()
                 sidebarRow("Settings", "gearshape", enabled: true)
+                sidebarRow("About", "info.circle", enabled: true)
             }
             .padding(Space.s16)
             .frame(width: 250)
             .background(Palette.background)
             .overlay(alignment: .trailing) { Rectangle().fill(Palette.border).frame(width: 1) }
 
-            if page == "Files" { FilesPage(model: files, online: status.connected) { guideOpen = true } } else if page == "Settings" { settings } else { internet }
+            if page == "Files" { FilesPage(model: files, online: status.connected) { guideOpen = true } } else if page == "Settings" { settings } else if page == "About" { AboutPage(status: status) } else { internet }
         }
         .foregroundStyle(Palette.text)
         .environment(\.colorScheme, .light)
@@ -365,7 +359,7 @@ struct MainWindow: View {
         .onChange(of: page) { _, now in if now != "Files" { files.lock() } }  // leaving Files locks it
         .onAppear { guideOpen = showGuide }
         .sheet(isPresented: $guideOpen) {
-            SetupGuide(full: adbPath != nil || status.connected || page != "Internet") { guideOpen = false }
+            SetupGuide { guideOpen = false }
             .padding(Space.s32)
             .background(Palette.background)
             .foregroundStyle(Palette.text)
@@ -419,19 +413,17 @@ struct MainWindow: View {
 
                 settingsSection("Phone") {
                     settingsSwitch("Turn on USB tethering for me",
-                                   adbPath == nil ? "Needs adb (Android Studio or Homebrew)."
-                                                  : "Switches the phone to USB tethering when you plug it in. Needs USB debugging.",
+                                   "Switches the phone to USB tethering when you plug it in. Needs USB debugging.",
                                    isOn: $autoTether)
                         .disabled(adbPath == nil)
+                    if adbPath == nil { ADBRow() }
                     Button("How to turn on USB debugging") { guideOpen = true }
                         .buttonStyle(.duodot)
                         .font(.text(TextSize.footnote, .semibold))
                         .foregroundStyle(Palette.accent)
                 }
 
-                settingsSection("About") {
-                    settingsValue("Version", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–")
-                    Divider()
+                settingsSection("Installed") {
                     settingsValue("Engine", status.on ? "Installed, runs at startup" : "Not installed")
                     Divider()
                     settingsValue("adb", adbPath ?? "Not found")
@@ -568,9 +560,8 @@ struct MainWindow: View {
 
 /// How to set up the phone: USB debugging for everything, or just tethering for the internet.
 struct SetupGuide: View {
-    @State var full = adbPath != nil  // without adb on the Mac, only the internet can work
+    @State var full = true
     var hasADB = adbPath != nil
-    @State private var copied = false
     let done: () -> Void
 
     var body: some View {
@@ -583,7 +574,7 @@ struct SetupGuide: View {
             PhoneSteps(steps: full ? PhoneSteps.debugging : PhoneSteps.tethering)
             VStack(alignment: .leading, spacing: Space.s12) {
                 if full {
-                    if !hasADB { adbNote; Divider() }
+                    ADBRow(found: hasADB)
                     note("lock.shield", "Only allow your own Mac", "USB debugging gives a computer a lot of control over the phone.")
                     note("hand.raised", "Can’t turn it on?", "Samsung’s Auto Blocker may be blocking it. It’s in Settings → Security and privacy.")
                 } else {
@@ -607,34 +598,15 @@ struct SetupGuide: View {
         .frame(width: 560)
     }
 
-    private func note(_ icon: String, _ title: String, _ detail: String, tint: Color = Palette.textSecondary) -> some View {
+    private func note(_ icon: String, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: Space.s12) {
-            Image(systemName: icon).font(.system(size: IconSize.md)).foregroundStyle(tint)
+            Image(systemName: icon).font(.system(size: IconSize.md)).foregroundStyle(Palette.textSecondary)
                 .frame(width: IconSize.xl).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(title).font(.text(TextSize.callout, .semibold))
                 Text(detail).font(.text(TextSize.footnote)).foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }
-    }
-
-    /// The one thing missing on the Mac, with the command ready to copy.
-    private var adbNote: some View {
-        HStack(spacing: Space.s12) {
-            note("wrench.and.screwdriver", "Your Mac needs adb first",
-                 "With Homebrew, paste the command in Terminal. Or install Android Studio. Then reopen Duodot.", tint: Palette.warning)
-            Spacer(minLength: 0)
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString("brew install android-platform-tools", forType: .string)
-                copied = true
-            } label: {
-                Text(copied ? "Copied" : "Copy command").font(.text(TextSize.footnote, .semibold))
-                    .padding(.horizontal, Space.s12).frame(height: Control.sm)
-                    .background(Palette.fill, in: Capsule())
-            }
-            .buttonStyle(.duodot)
         }
     }
 
