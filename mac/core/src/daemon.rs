@@ -123,7 +123,7 @@ fn run_session(
         device.bulk_out,
         MacAddr(device.session.host_mac),
         TxLimits {
-            // Wasl: phone-controlled; cap it so it can't force a huge allocation.
+            // Duodot: phone-controlled; cap it so it can't force a huge allocation.
             max_transfer_size: (device.session.device_max_transfer_size as usize).min(64 * 1024),
             max_packets: device.session.max_packets_per_transfer as usize,
             alignment: device.session.packet_alignment as usize,

@@ -12,7 +12,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-pub const USAGE_PATH: &str = "/Library/Application Support/Wasl/usage";
+pub const USAGE_PATH: &str = "/Library/Application Support/Duodot/usage";
 
 /// Add bytes to the current month's line and save the file.
 pub fn add(bytes_in: u64, bytes_out: u64) -> Result<()> {

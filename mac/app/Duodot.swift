@@ -1,14 +1,14 @@
-// Wasl Mac app: a main window (sidebar + status) and a menu bar panel.
-// The engine (wasl, Rust) runs as a root LaunchDaemon; this app only reads its
+// Duodot Mac app: a main window (sidebar + status) and a menu bar panel.
+// The engine (duodot, Rust) runs as a root LaunchDaemon; this app only reads its
 // status socket and installs/removes the daemon through the macOS admin prompt.
 import SwiftUI
 import Foundation
 import ServiceManagement
 
-let socketPath = "/var/run/wasl.sock"
-let plistPath = "/Library/LaunchDaemons/app.wasl.core.plist"
+let socketPath = "/var/run/duodot.sock"
+let plistPath = "/Library/LaunchDaemons/app.duodot.core.plist"
 // Month totals, written by the engine: one "YYYY-MM <bytes in> <bytes out>" line per month.
-let usagePath = "/Library/Application Support/Wasl/usage"
+let usagePath = "/Library/Application Support/Duodot/usage"
 
 struct Status {
     var on = false          // daemon installed
@@ -73,7 +73,7 @@ func readStatus() -> Status {
 // osascript, not NSAppleScript: this runs off the main thread, where
 // NSAppleScript is unsafe and failed silently. Returns an error message or nil.
 func runEngine(_ command: String) -> String? {
-    guard let engine = Bundle.main.path(forAuxiliaryExecutable: "wasl-engine") else {
+    guard let engine = Bundle.main.path(forAuxiliaryExecutable: "duodot-engine") else {
         return "Engine missing from the app"
     }
     let quoted = "'" + engine.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -155,13 +155,13 @@ final class Model: ObservableObject {
     @Published var tethering = false  // adb is switching the phone to USB tethering right now
     private var lastTry = Date.distantPast
     private var waitingSince: Date?
-    // Backup: show how to turn on tethering by hand when Wasl can't do it.
+    // Backup: show how to turn on tethering by hand when Duodot can't do it.
     var showGuide: Bool {
         guard status.on, !status.connected, status.device.isEmpty else { return false }  // phone found: no need
         if !autoTether || adbPath == nil || needsApproval { return true }
         return Date().timeIntervalSince(waitingSince ?? Date()) > 15 // auto-start didn't work
     }
-    private let adbQueue = DispatchQueue(label: "wasl.adb")
+    private let adbQueue = DispatchQueue(label: "duodot.adb")
     init() {
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
@@ -223,10 +223,10 @@ struct Panel: View {
     var body: some View {
         VStack(spacing: Space.s24) {
             HStack {
-                Text("Wasl").font(.text(TextSize.headline, .semibold))
+                Text("Duodot").font(.text(TextSize.headline, .semibold))
                 Spacer()
                 Button("Quit", action: quit)
-                    .buttonStyle(.wasl)
+                    .buttonStyle(.duodot)
                     .font(.text(TextSize.callout))
                     .foregroundStyle(Palette.textTertiary)
             }
@@ -252,7 +252,7 @@ struct Panel: View {
                     .background(status.on ? Palette.fill : Palette.text,
                                 in: RoundedRectangle(cornerRadius: Radius.lg))
             }
-            .buttonStyle(.wasl)
+            .buttonStyle(.duodot)
         }
         .padding(Space.s32)
         .frame(width: 380)
@@ -299,10 +299,7 @@ struct MainWindow: View {
         HStack(spacing: 0) {
             // Sidebar
             VStack(alignment: .leading, spacing: Space.s4) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
-                    Text("Wasl").font(.text(TextSize.title, .bold))
-                    Text("وصل").font(.text(TextSize.body)).foregroundStyle(Palette.textTertiary)
-                }
+                Text("Duodot").font(.text(TextSize.title, .bold))
                 .padding(.horizontal, Space.s12).padding(.top, Space.s48).padding(.bottom, Space.s24)
 
                 ForEach(features, id: \.0) { f in sidebarRow(f.0, f.1, enabled: f.2) }
@@ -332,7 +329,7 @@ struct MainWindow: View {
                         .foregroundStyle(Palette.background)
                         .background(Palette.text, in: Capsule())
                 }
-                .buttonStyle(.wasl)
+                .buttonStyle(.duodot)
                 .keyboardShortcut(.defaultAction)
             }
             .padding(Space.s32)
@@ -359,7 +356,7 @@ struct MainWindow: View {
             .background(page == name ? Palette.fill : Color.clear, in: RoundedRectangle(cornerRadius: Radius.lg))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.waslRow)
+        .buttonStyle(.duodotRow)
         .disabled(!enabled)
         .accessibilityAddTraits(page == name ? .isSelected : [])
     }
@@ -371,12 +368,12 @@ struct MainWindow: View {
                 Text("Settings").font(.text(TextSize.display, .bold))
 
                 settingsSection("General") {
-                    settingsSwitch("Open Wasl when I log in",
-                                   "Wasl opens and waits for your phone, so you don't have to start it.",
+                    settingsSwitch("Open Duodot when I log in",
+                                   "Duodot opens and waits for your phone, so you don't have to start it.",
                                    isOn: openAtLogin)
                     if loginNeedsApproval {
-                        Button("Allow Wasl in Login Items") { SMAppService.openSystemSettingsLoginItems() }
-                            .buttonStyle(.wasl)
+                        Button("Allow Duodot in Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                            .buttonStyle(.duodot)
                             .font(.text(TextSize.footnote, .semibold))
                             .foregroundStyle(Palette.warning)
                     }
@@ -449,7 +446,7 @@ struct MainWindow: View {
                     Text(detail).font(.text(TextSize.subhead)).foregroundStyle(Palette.textSecondary)
                     if showGuide {
                         Button("Show me how") { guideOpen = true }
-                            .buttonStyle(.wasl)
+                            .buttonStyle(.duodot)
                             .font(.text(TextSize.body, .semibold))
                             .foregroundStyle(Palette.accent)
                     }
@@ -465,7 +462,7 @@ struct MainWindow: View {
                             .foregroundStyle(status.on ? Palette.text : Palette.background)
                             .background(status.on ? Palette.fill : Palette.text, in: Capsule())
                     }
-                    .buttonStyle(.wasl)
+                    .buttonStyle(.duodot)
                     .padding(.top, Space.s12)
 
                     if needsApproval {
@@ -509,7 +506,7 @@ struct MainWindow: View {
 
 }
 
-// Backup when Wasl can't switch the phone itself: three drawn Samsung settings screens.
+// Backup when Duodot can't switch the phone itself: three drawn Samsung settings screens.
 struct TetherGuide: View {
     private let steps: [(String, String, [String], Int)] = [
         ("Open Settings, tap Connections", "Settings",
@@ -574,21 +571,21 @@ struct TetherGuide: View {
 
 #if !PREVIEW
 @main
-struct WaslApp: App {
+struct DuodotApp: App {
     @StateObject private var model = Model()
 
     var body: some Scene {
         // Opening the app shows the panel as a small window; the menu bar icon stays too.
-        Window("Wasl", id: "main") {
+        Window("Duodot", id: "main") {
             MainWindow(status: model.status, error: model.error, autoTether: $model.autoTether, openAtLogin: $model.openAtLogin, loginNeedsApproval: model.loginNeedsApproval, sounds: $model.sounds, needsApproval: model.needsApproval, showGuide: model.showGuide, toggle: model.toggle)
                 .frame(minWidth: 900, minHeight: 600)
                 .onAppear {
-                    // First launch: open at login by default, so Wasl is there waiting for the phone.
+                    // First launch: open at login by default, so Duodot is there waiting for the phone.
                     if !UserDefaults.standard.bool(forKey: "loginItemSet") {
                         UserDefaults.standard.set(true, forKey: "loginItemSet")
                         model.openAtLogin = true
                     }
-                    // Wasl is light only: without this, Dark mode paints sheet frames and borders dark.
+                    // Duodot is light only: without this, Dark mode paints sheet frames and borders dark.
                     NSApp.appearance = NSAppearance(named: .aqua)
                     NSApp.setActivationPolicy(.regular)  // Dock icon while the window is open
                     NSApp.activate(ignoringOtherApps: true)
@@ -636,7 +633,7 @@ struct DrawnSwitch: ToggleStyle {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.wasl)
+        .buttonStyle(.duodot)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(configuration.isOn ? "On" : "Off")
@@ -831,7 +828,7 @@ struct MonthPanel: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.wasl)
+                .buttonStyle(.duodot)
                 .disabled(o > 0)
                 .accessibilityLabel("\(date(o).formatted(.dateTime.month(.wide).year())), \(bytes(total(o)))")
                 .accessibilityAddTraits(o == offset ? .isSelected : [])
@@ -846,7 +843,7 @@ struct MonthPanel: View {
                 .frame(width: IconSize.xl, height: IconSize.xl)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.wasl)
+        .buttonStyle(.duodot)
         .disabled(!enabled)
         .accessibilityLabel(name)
     }

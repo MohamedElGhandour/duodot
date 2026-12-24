@@ -1,4 +1,4 @@
-//! Status over a unix socket, served by `wasl run` and read by `wasl status`.
+//! Status over a unix socket, served by `duodot run` and read by `duodot status`.
 //!
 //! One line of tab-separated `key=value` pairs. Tabs rather than spaces because
 //! values — the device name — contain spaces. Both ends live here so the format
@@ -15,7 +15,7 @@ use std::thread::JoinHandle;
 use anyhow::{Context, Result};
 use log::{debug, warn};
 
-pub const SOCKET_PATH: &str = "/var/run/wasl.sock";
+pub const SOCKET_PATH: &str = "/var/run/duodot.sock";
 
 #[derive(Clone, Debug, Default)]
 pub struct Status {
@@ -75,7 +75,7 @@ impl StatusServer {
             UnixListener::bind(SOCKET_PATH).with_context(|| format!("binding {SOCKET_PATH}"))?;
         listener.set_nonblocking(true)?;
         // The daemon is root, so the socket would otherwise be unreachable by
-        // the user running `wasl status`. It only serves status, and any
+        // the user running `duodot status`. It only serves status, and any
         // future mutating command must gate on the peer's uid instead.
         std::fs::set_permissions(SOCKET_PATH, std::fs::Permissions::from_mode(0o666))
             .with_context(|| format!("relaxing permissions on {SOCKET_PATH}"))?;
@@ -135,7 +135,7 @@ fn serve(listener: UnixListener, shared: Arc<Mutex<Status>>, shutdown: Arc<Atomi
 
 fn handle(mut stream: UnixStream, status: &Status) -> Result<()> {
     stream.set_nonblocking(false)?;
-    // Wasl: anyone can connect, so bound the read in time and size.
+    // Duodot: anyone can connect, so bound the read in time and size.
     stream.set_read_timeout(Some(std::time::Duration::from_millis(500)))?;
     stream.set_write_timeout(Some(std::time::Duration::from_millis(500)))?;
     // The only command so far is `status`; anything else gets the same reply.
@@ -152,8 +152,8 @@ pub fn print_status() -> Result<()> {
     let reply = match query() {
         Ok(reply) => reply,
         Err(e) => {
-            eprintln!("wasl: cannot reach the service ({e})");
-            eprintln!("is it running? try `sudo wasl run` or `sudo wasl install`");
+            eprintln!("duodot: cannot reach the service ({e})");
+            eprintln!("is it running? try `sudo duodot run` or `sudo duodot install`");
             std::process::exit(1);
         }
     };

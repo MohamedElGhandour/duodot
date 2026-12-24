@@ -1,4 +1,4 @@
-//! `wasl` — Android USB tethering for macOS, in userspace.
+//! `duodot` — Android USB tethering for macOS, in userspace.
 //!
 //! macOS ships no RNDIS driver, so the phone's RNDIS interface sits unclaimed
 //! and an ordinary process can take it via IOKit: no kext, no System Extension,
@@ -22,17 +22,17 @@ mod usage;
 mod usb;
 
 const USAGE: &str = "\
-wasl — Android USB tethering for macOS
+duodot — Android USB tethering for macOS
 
 usage:
-  wasl run [-v]      bring up tethering in the foreground (needs root)
-  wasl status        show the current connection
-  wasl probe         dump USB descriptors of any attached RNDIS device
-  wasl install       install and start the background service (needs root)
-  wasl uninstall     stop and remove the background service (needs root)
-  wasl --version     print the version
+  duodot run [-v]      bring up tethering in the foreground (needs root)
+  duodot status        show the current connection
+  duodot probe         dump USB descriptors of any attached RNDIS device
+  duodot install       install and start the background service (needs root)
+  duodot uninstall     stop and remove the background service (needs root)
+  duodot --version     print the version
 
-Try `sudo wasl run -v` first. Install once you want it to survive reboots.
+Try `sudo duodot run -v` first. Install once you want it to survive reboots.
 ";
 
 fn main() -> Result<()> {
@@ -61,7 +61,7 @@ fn main() -> Result<()> {
             service::uninstall()
         }
         "--version" | "-V" => {
-            println!("wasl {}", env!("CARGO_PKG_VERSION"));
+            println!("duodot {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         "help" | "--help" | "-h" => {
@@ -69,7 +69,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         other => {
-            eprint!("wasl: unknown command `{other}`\n\n{USAGE}");
+            eprint!("duodot: unknown command `{other}`\n\n{USAGE}");
             std::process::exit(2);
         }
     }
@@ -92,7 +92,7 @@ fn init_logging(verbose: bool) {
 fn require_root(command: &str) -> Result<()> {
     // SAFETY: geteuid cannot fail.
     if unsafe { libc::geteuid() } != 0 {
-        bail!("`wasl {command}` must run as root (try: sudo wasl {command})");
+        bail!("`duodot {command}` must run as root (try: sudo duodot {command})");
     }
     Ok(())
 }

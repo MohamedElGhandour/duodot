@@ -191,7 +191,7 @@ impl DhcpClient {
         } else {
             Some(server_id)
         });
-        // Wasl: the phone controls this mask and it becomes a route. A short
+        // Duodot: the phone controls this mask and it becomes a route. A short
         // mask (/0, /1) would take over the Mac's default or VPN routes, so
         // only a normal contiguous /16../30 mask is accepted; anything else is
         // treated as /24.

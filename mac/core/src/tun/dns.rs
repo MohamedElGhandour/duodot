@@ -5,7 +5,7 @@
 //! both to the primary service, and hands them to a VPN when one outranks us,
 //! which is what keeps the VPN's traffic inside its tunnel.
 //!
-//! Wasl: a plain service loses to Wi-Fi, because it is missing from the
+//! Duodot: a plain service loses to Wi-Fi, because it is missing from the
 //! service order. The user wants the phone first whenever it is plugged in, so
 //! the IPv4 entity sets `OverridePrimary`, which IPMonitor turns into the same
 //! "First" rank as `PrimaryRank = First`. A VPN that also asserts First still
@@ -24,7 +24,7 @@ use log::{info, warn};
 use system_configuration::dynamic_store::{SCDynamicStore, SCDynamicStoreBuilder};
 
 /// Service id under `State:/Network/Service/`, ours alone.
-const SERVICE_ID: &str = "wasl";
+const SERVICE_ID: &str = "duodot";
 
 pub struct Dns {
     store: SCDynamicStore,
@@ -40,7 +40,7 @@ impl Dns {
         servers: &[Ipv4Addr],
         domain: Option<&str>,
     ) -> Result<Self> {
-        let Some(store) = SCDynamicStoreBuilder::new("wasl").build() else {
+        let Some(store) = SCDynamicStoreBuilder::new("duodot").build() else {
             bail!("could not open SCDynamicStore (is the daemon running as root?)");
         };
 

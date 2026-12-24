@@ -1,6 +1,6 @@
-// Wasl design system. Views use these names, never raw numbers or colors;
+// Duodot design system. Views use these names, never raw numbers or colors;
 // `mac/scripts/check-tokens.sh` fails the build if one slips in.
-// Structure follows Clutch's style system; the values are Wasl's own (light, 4-pt grid).
+// Structure follows Clutch's style system; the values are Duodot's own (light, 4-pt grid).
 import SwiftUI
 
 /// Spacing on a 4-pt grid (2 only for hairline gaps).
@@ -86,7 +86,7 @@ enum Feedback {
 }
 
 /// Buttons dim a little on hover and shrink a touch while pressed. Rows (sidebar) get a grey fill instead.
-struct WaslButtonStyle: ButtonStyle {
+struct DuodotButtonStyle: ButtonStyle {
     var row = false
 
     func makeBody(configuration: Configuration) -> some View { Pointer(configuration: configuration, row: row) }
@@ -112,9 +112,9 @@ struct WaslButtonStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == WaslButtonStyle {
-    static var wasl: WaslButtonStyle { WaslButtonStyle() }
-    static var waslRow: WaslButtonStyle { WaslButtonStyle(row: true) }
+extension ButtonStyle where Self == DuodotButtonStyle {
+    static var duodot: DuodotButtonStyle { DuodotButtonStyle() }
+    static var duodotRow: DuodotButtonStyle { DuodotButtonStyle(row: true) }
 }
 
 /// Grey fill under the pointer, for tap targets that aren't buttons (file rows and tiles).

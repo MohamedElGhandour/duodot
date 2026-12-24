@@ -88,9 +88,9 @@ final class FilesModel: ObservableObject {
     private(set) var months: [(String, [PhoneFile])] = []
     private(set) var photoIndex: [String: Int] = [:]
     @Published var preview: URL?  // shown with Quick Look inside the app
-    private let queue = DispatchQueue(label: "wasl.files", attributes: .concurrent)
+    private let queue = DispatchQueue(label: "duodot.files", attributes: .concurrent)
 
-    /// Files starts locked and locks again when you leave the page, Wasl goes to the background or the
+    /// Files starts locked and locks again when you leave the page, Duodot goes to the background or the
     /// window closes. While locked nothing of the phone is kept in view: names, thumbnails, the viewer.
     @Published var locked = true  // change it with lock() / unlock()
     private var unlocking = false  // the Touch ID sheet briefly takes focus; don't lock because of it
@@ -149,7 +149,7 @@ final class FilesModel: ObservableObject {
 
     func open(_ folder: String) { path.append(folder); items = []; reload() }
 
-    /// Photos and videos open in Quick Look inside Wasl; anything else in its Mac app.
+    /// Photos and videos open in Quick Look inside Duodot; anything else in its Mac app.
     func show(_ f: PhoneFile) {
         pull(f, to: tempFolder()) { url in
             guard let url else { return }
@@ -236,7 +236,7 @@ struct FilesPage: View {
                     .padding(.horizontal, Space.s20).frame(height: Control.md)
                     .foregroundStyle(Palette.background).background(Palette.text, in: Capsule())
             }
-            .buttonStyle(.wasl).keyboardShortcut(.defaultAction).padding(.top, Space.s8)
+            .buttonStyle(.duodot).keyboardShortcut(.defaultAction).padding(.top, Space.s8)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -287,7 +287,7 @@ struct FilesPage: View {
                         .padding(.horizontal, Space.s16).frame(height: Control.md)
                         .foregroundStyle(Palette.background).background(Palette.text, in: Capsule())
                 }
-                .buttonStyle(.wasl).disabled(model.serial == nil)
+                .buttonStyle(.duodot).disabled(model.serial == nil)
             }
         }
         .padding(.horizontal, Space.s24).padding(.top, Space.s48).padding(.bottom, Space.s16)
@@ -307,7 +307,7 @@ struct FilesPage: View {
                         .background(model.showPhotos == photos ? Palette.background : Color.clear, in: Capsule())
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.wasl)
+                .buttonStyle(.duodot)
                 .accessibilityAddTraits(model.showPhotos == photos ? .isSelected : [])
             }
         }
@@ -321,7 +321,7 @@ struct FilesPage: View {
                 Image(systemName: "chevron.left").font(.system(size: IconSize.md, weight: .semibold))
                     .frame(width: Control.md, height: Control.md)
             }
-            .buttonStyle(.wasl).disabled(model.path.isEmpty)
+            .buttonStyle(.duodot).disabled(model.path.isEmpty)
             .foregroundStyle(model.path.isEmpty ? Palette.idle : Palette.text)
             .accessibilityLabel("Back")
 
@@ -329,7 +329,7 @@ struct FilesPage: View {
             ForEach(Array((["Phone"] + model.path).enumerated()), id: \.offset) { i, part in
                 if i > 0 { Image(systemName: "chevron.right").font(.system(size: IconSize.sm)).foregroundStyle(Palette.textTertiary) }
                 Button(part) { model.go(to: i) }
-                    .buttonStyle(.wasl)
+                    .buttonStyle(.duodot)
                     .font(.text(i == model.path.count ? TextSize.title : TextSize.subhead, i == model.path.count ? .bold : .regular))
                     .foregroundStyle(i == model.path.count ? Palette.text : Palette.textSecondary)
                     .lineLimit(1)
@@ -425,7 +425,7 @@ struct FilesPage: View {
                         .background(asGrid == grid ? Palette.background : Color.clear, in: Capsule())
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.wasl)
+                .buttonStyle(.duodot)
                 .accessibilityLabel(grid ? "Grid" : "List")
                 .accessibilityAddTraits(asGrid == grid ? .isSelected : [])
                 .help(grid ? "Show as grid" : "Show as list")
@@ -467,7 +467,7 @@ struct FilesPage: View {
             Image(systemName: symbol).font(.system(size: Hero.stateGlyph)).foregroundStyle(Palette.idle)
             Text(title).font(.text(TextSize.title, .semibold))
             Text(detail).font(.text(TextSize.body)).foregroundStyle(Palette.textSecondary)
-            Button("Try again") { model.reload() }.buttonStyle(.wasl)
+            Button("Try again") { model.reload() }.buttonStyle(.duodot)
                 .font(.text(TextSize.body, .semibold)).foregroundStyle(Palette.accent).padding(.top, Space.s8)
             Spacer()
         }
@@ -501,7 +501,7 @@ struct FilesPage: View {
 
 /// A fresh temp folder per pull, so two files with the same name never collide.
 func tempFolder() -> URL {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("wasl/\(UUID().uuidString)")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("duodot/\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }

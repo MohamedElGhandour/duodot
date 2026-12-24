@@ -78,7 +78,7 @@ impl Routes {
     }
 
     fn add(&mut self, destination: &str, via: &[&str]) -> Result<()> {
-        // Wasl: no blind `route delete` first: it could remove a LAN or VPN
+        // Duodot: no blind `route delete` first: it could remove a LAN or VPN
         // route that covers the same subnet. Our own routes disappear with the
         // utun interface when the process exits, so there is no leftover.
         let mut args = vec!["-n", "add", "-net", destination];
