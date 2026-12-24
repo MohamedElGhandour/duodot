@@ -42,7 +42,7 @@ That's it: every app on the Mac, games included, now goes online through the pho
 ### Internet over the cable
 
 - **Like USB tethering on Windows.** Android tethers with RNDIS, which macOS has no driver for. Wasl adds the missing driver in userspace: no kernel extension, no changes to macOS security settings, no app on the phone.
-- **Fast enough for games.** Connects in under half a second. Measured on a Galaxy S26 Ultra: about **16 ms** ping and **200 Mbit/s** download ([`memo/tests.md`](memo/tests.md)). TCP, UDP and DNS all go through it.
+- **Fast enough for games.** Connects in under half a second. Measured on a Galaxy S26 Ultra: about **16 ms** ping and **200 Mbit/s** download. TCP, UDP and DNS all go through it.
 - **Phone first.** While the phone is connected it's the Mac's main route, even with Wi-Fi on. Unplug it and the Mac goes back to Wi-Fi by itself.
 - **Turns tethering on for you.** With USB debugging on and the Mac approved, Wasl switches the phone to USB tethering whenever you plug it in. The switch for this is on the Internet page.
 - **Shows you how when it can't.** If the phone hasn't approved the Mac, a window opens with the three screens to tap on a Samsung phone. **Show me how** opens it again.
@@ -112,11 +112,10 @@ To have the phone start tethering on its own every time: *Developer options → 
 | [`mac/app`](mac/app) | Mac app (SwiftUI): window, menu bar, Files, Gallery, design tokens |
 | [`mac/icon`](mac/icon) | The app icon, drawn in code |
 | [`mac/build.sh`](mac/build.sh) | Builds `mac/build/Wasl.app` |
-| [`memo/`](memo) | Decisions, research, tests, the security review, and every issue and PR with before and after screenshots |
 
 ## Security
 
-The engine runs as root because it creates a network interface and changes routes and DNS. Its code was security-reviewed before use; the serious finding (a phone could take over the Mac's routes) is fixed. Smaller open items are listed in [`memo/security-review.md`](memo/security-review.md). Fix them before sharing builds with others.
+The engine runs as root because it creates a network interface and changes routes and DNS. Its code was security-reviewed before use; the serious finding (a phone could take over the Mac's routes) is fixed. Some smaller hardening work is still open, so treat Wasl as experimental.
 
 ## Credits
 
