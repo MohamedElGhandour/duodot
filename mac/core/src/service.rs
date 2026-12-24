@@ -1,9 +1,9 @@
 //! Installing and removing the LaunchDaemon.
 //!
 //! The daemon runs as root, so its binary must live somewhere only root can
-//! write. `/usr/local/bin` is group-writable by `admin` on stock macOS, which
-//! would let any admin-level process replace the binary and gain root at the
-//! next launch — hence the dedicated root-owned directory below.
+//! write, or another process could replace the binary and gain root at the next
+//! launch. `/usr/local` is not that place: Homebrew on Intel Macs makes parts of
+//! it writable by the user. Apple's folder for such tools belongs to root.
 
 use std::ffi::{CStr, CString};
 use std::os::fd::AsFd;
@@ -18,7 +18,7 @@ use crate::signals;
 use crate::status::SOCKET_PATH;
 
 pub const LABEL: &str = "app.duodot.core";
-const INSTALL_DIR: &str = "/usr/local/libexec/duodot";
+const INSTALL_DIR: &str = "/Library/PrivilegedHelperTools/duodot";
 const PLIST_PATH: &str = "/Library/LaunchDaemons/app.duodot.core.plist";
 const NEWSYSLOG_PATH: &str = "/etc/newsyslog.d/duodot.conf";
 pub const LOG_PATH: &str = "/var/log/duodot.log";
@@ -95,23 +95,31 @@ pub fn uninstall() -> Result<()> {
     Ok(())
 }
 
-/// Create `dir` and verify it ends up owned by root and writable only by root.
+/// Create `dir`, and refuse it unless root alone controls it and every folder
+/// above it: whoever can write to a parent can swap the whole folder.
 pub fn root_owned_dir(dir: &Path) -> Result<()> {
-    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755))?;
-    chown_root(dir)?;
-
-    let meta = std::fs::metadata(dir)?;
-    let mode = meta.permissions().mode();
-    // Refuse rather than install a root-executed binary somewhere another user
-    // could overwrite it.
-    if std::os::unix::fs::MetadataExt::uid(&meta) != 0 || mode & 0o022 != 0 {
-        bail!(
-            "{} is not root-owned and root-writable-only (uid {}, mode {:o}); refusing to install",
-            dir.display(),
-            std::os::unix::fs::MetadataExt::uid(&meta),
-            mode & 0o777
-        );
+    let mut chain: Vec<&Path> = dir.ancestors().collect();
+    chain.reverse();
+    for d in chain {
+        // Not following links, so a symlink is refused below.
+        let meta = match std::fs::symlink_metadata(d) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(d).with_context(|| format!("creating {}", d.display()))?;
+                std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o755))?;
+                std::fs::symlink_metadata(d)
+            }
+            other => other,
+        }
+        .with_context(|| format!("checking {}", d.display()))?;
+        if !meta.is_dir() || meta.uid() != 0 || meta.mode() & 0o022 != 0 {
+            bail!(
+                "{} is not a folder only root can change (uid {}, mode {:o}); refusing to use {}",
+                d.display(),
+                meta.uid(),
+                meta.mode() & 0o777,
+                dir.display()
+            );
+        }
     }
     Ok(())
 }
@@ -240,5 +248,32 @@ fn stderr_is_log() -> bool {
     ) {
         (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_a_folder_under_one_others_control() {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("duodot-dir-{}", std::process::id()));
+        assert!(root_owned_dir(&dir).is_err());
+        assert!(!dir.exists(), "refused before creating anything");
+        // /tmp is a symlink on macOS.
+        assert!(root_owned_dir(Path::new("/tmp")).is_err());
+    }
+
+    #[test]
+    fn the_folders_we_install_into_are_accepted() {
+        for dir in [
+            "/Library/PrivilegedHelperTools",
+            "/Library/Application Support",
+        ] {
+            root_owned_dir(Path::new(dir)).unwrap();
+        }
     }
 }

@@ -367,7 +367,7 @@ fn parse(buf: &[u8]) -> Result<Parsed> {
                 p.domain = String::from_utf8(data.to_vec())
                     .ok()
                     .map(|s| s.trim_end_matches('\0').to_string())
-                    .filter(|s| !s.is_empty())
+                    .filter(|s| is_domain(s))
             }
             OPT_INTERFACE_MTU if len >= 2 => p.mtu = Some(u16::from_be_bytes([data[0], data[1]])),
             OPT_LEASE_TIME if len >= 4 => p.lease_time = Some(seconds(data)),
@@ -388,6 +388,19 @@ fn ipv4(b: &[u8]) -> Ipv4Addr {
 
 fn seconds(b: &[u8]) -> Duration {
     Duration::from_secs(u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as u64)
+}
+
+/// A plain DNS name. The phone picks it and it becomes the Mac's search domain.
+fn is_domain(s: &str) -> bool {
+    s.len() <= 253
+        && s.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
 }
 
 /// Contiguous mask with a prefix between /16 and /30.
@@ -698,6 +711,30 @@ mod tests {
 
         c.handle(&full_offer(xid, ACK)).unwrap();
         assert!(c.retransmit().is_none(), "nothing to retransmit once bound");
+    }
+
+    #[test]
+    fn accepts_only_plain_domain_names() {
+        for good in ["lan", "home.arpa", "my-net.example"] {
+            assert!(is_domain(good), "{good}");
+        }
+        let (long_label, long_name) = ("a".repeat(64), "a.".repeat(127) + "a");
+        for bad in [
+            "",
+            ".",
+            "a..b",
+            "lan.",
+            "-a",
+            "a-",
+            "a b",
+            "a\nb",
+            "a/b",
+            "é.lan",
+            &long_label,
+            &long_name,
+        ] {
+            assert!(!is_domain(bad), "{bad:?}");
+        }
     }
 
     #[test]
