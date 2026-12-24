@@ -47,7 +47,7 @@ That's it: every app on the Mac, games included, now goes online through the pho
 - **Fast enough for games.** Connects in under half a second. On a Galaxy S26 Ultra: about **16 ms** ping and **200 Mbit/s** download, sometimes up to **600 Mbit/s**. It depends on the phone's 5G or Wi-Fi signal and on the cable: going past 480 Mbit/s takes a USB 3 cable. TCP, UDP and DNS all go through it.
 - **Phone first.** While the phone is connected it's the Mac's main route, even with Wi-Fi on. Unplug it and the Mac goes back to Wi-Fi by itself.
 - **Turns tethering on for you.** With USB debugging on and the Mac approved, Duodot switches the phone to USB tethering whenever you plug it in. The switch for this is in Settings. USB debugging is [optional](#usb-debugging-is-optional).
-- **Shows you how when it can't.** If the phone hasn't approved the Mac, a window opens with the three screens to tap on a Samsung phone. **Show me how** opens it again.
+- **Shows you how to set up the phone.** **Full experience** walks through turning on USB debugging, and **Internet only** through turning on USB tethering by hand, both with drawn Samsung screens. The guide opens when Duodot is stuck waiting, and from the Internet, Files and Settings pages. If you're online without USB debugging, a small hint says what you're missing. It also checks for `adb` and can install it from Google with one click, after checking Google's signature.
 
 ### Usage
 
@@ -89,7 +89,7 @@ flowchart LR
 
 **Just want the app?** [Download the latest version](https://github.com/MohamedElGhandour/duodot/releases/latest/download/Duodot.zip) and follow the [install steps](https://mohamedelghandour.github.io/duodot/#install). To build it yourself:
 
-**You need:** a Mac with Apple Silicon (macOS 14 or later), an Android phone with USB tethering, a USB cable, the Rust toolchain and the Xcode command line tools. For auto-tethering and Files: USB debugging on the phone and `adb` ([Android platform tools](https://developer.android.com/tools/releases/platform-tools)).
+**You need:** a Mac with Apple Silicon (macOS 14 or later), an Android phone with USB tethering, a USB cable, the Rust toolchain and the Xcode command line tools. For auto-tethering and Files: USB debugging on the phone and `adb`, which Duodot can install for you.
 
 1. **Build** the app:
 
